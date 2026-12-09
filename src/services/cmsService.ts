@@ -9,15 +9,8 @@ import type {
 import {
   DEFAULT_BACKGROUND_MUSIC,
   DEFAULT_BANNER_SETTINGS,
-  DEFAULT_BANNER_SLIDES,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
-  DEFAULT_SERVICE_CATEGORIES,
-  DEMO_CATEGORIES,
-  DEMO_FILES,
-  DEMO_GLORY_PACKAGES,
-  DEMO_TOOLS,
-  DEMO_TOPUP_PRODUCTS,
 } from './seedData';
 import {
   createOrderAtomic,
@@ -63,23 +56,27 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   return headers;
 }
 
-export function getSeedFallbackSnapshot(): CmsStateSnapshot {
+export function getEmptyCmsSnapshot(): CmsStateSnapshot {
   return {
     settings: DEFAULT_PUBLIC_SETTINGS,
     paymentSettings: DEFAULT_PAYMENT_SETTINGS,
-    banners: DEFAULT_BANNER_SLIDES,
-    categories: DEMO_CATEGORIES,
-    tools: DEMO_TOOLS.map((t, idx) => ({ ...t, inStock: true, sortOrder: idx + 1 })),
-    files: DEMO_FILES,
-    serviceCategories: DEFAULT_SERVICE_CATEGORIES,
-    topupProducts: DEMO_TOPUP_PRODUCTS,
-    gloryPackages: DEMO_GLORY_PACKAGES,
+    banners: [],
+    categories: [],
+    tools: [],
+    files: [],
+    serviceCategories: [],
+    topupProducts: [],
+    gloryPackages: [],
     orders: [],
     orderTrackers: {},
     messages: [],
     notifications: [],
     activityLog: [],
   };
+}
+
+export function getSeedFallbackSnapshot(): CmsStateSnapshot {
+  return getEmptyCmsSnapshot();
 }
 
 function mergeWithBaseSettings(
@@ -120,25 +117,10 @@ export async function fetchPublicCmsState(): Promise<{
   data: CmsStateSnapshot;
   isLocalFallback: boolean;
 }> {
-  try {
-    const res = await fetch('/api/public-state', {
-      method: 'GET',
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    if (!res.ok || !isJsonResponse(res)) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as CmsStateSnapshot;
-    const merged = mergeWithBaseSettings(getSeedFallbackSnapshot(), data);
-    memorySnapshot = merged;
-    lastLoadUsedFallback = false;
-    return { data: merged, isLocalFallback: false };
-  } catch {
-    lastLoadUsedFallback = true;
-    return {
-      data: memorySnapshot || getSeedFallbackSnapshot(),
-      isLocalFallback: true,
-    };
-  }
+  return {
+    data: memorySnapshot || getEmptyCmsSnapshot(),
+    isLocalFallback: false,
+  };
 }
 
 export async function fetchAdminCmsState(): Promise<{
@@ -157,7 +139,7 @@ export async function fetchAdminCmsState(): Promise<{
     }
     if (!res.ok || !isJsonResponse(res)) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as CmsStateSnapshot;
-    const merged = mergeWithBaseSettings(getSeedFallbackSnapshot(), data);
+    const merged = mergeWithBaseSettings(getEmptyCmsSnapshot(), data);
     memorySnapshot = merged;
     lastLoadUsedFallback = false;
     return { data: merged, isLocalFallback: false };
@@ -167,7 +149,7 @@ export async function fetchAdminCmsState(): Promise<{
     }
     lastLoadUsedFallback = true;
     return {
-      data: memorySnapshot || getSeedFallbackSnapshot(),
+      data: memorySnapshot || getEmptyCmsSnapshot(),
       isLocalFallback: true,
     };
   }
@@ -182,7 +164,7 @@ export async function saveAdminCmsState(
   let savedToCloud = false;
   let savedToExpress = false;
 
-  const fallbackBaseline = memorySnapshot || getSeedFallbackSnapshot();
+  const fallbackBaseline = memorySnapshot || getEmptyCmsSnapshot();
 
   // 1. Primary cloud persistence via Firebase Firestore when Firebase Admin is signed in
   if (auth.currentUser) {
@@ -213,11 +195,11 @@ export async function saveAdminCmsState(
 
   if (!savedToCloud && !savedToExpress) {
     throw new Error(
-      'Firebase-এ সেভ করতে প্রথমে Admin Panel-এর উপরে "Connect Google Admin Sync" দিয়ে Google অ্যাকাউন্ট লগইন করুন।'
+      'Firebase-এ স্থায়ীভাবে সেভ করতে Admin Google অ্যাকাউন্ট দিয়ে লগইন করুন।'
     );
   }
 
-  const base = memorySnapshot || getSeedFallbackSnapshot();
+  const base = memorySnapshot || getEmptyCmsSnapshot();
   const merged = expressData
     ? mergeWithBaseSettings(base, expressData)
     : mergeWithBaseSettings(base, patch);
@@ -231,7 +213,7 @@ export async function saveAdminCmsState(
 export async function importCmsBackup(
   payload: Partial<CmsStateSnapshot>
 ): Promise<CmsStateSnapshot> {
-  const base = memorySnapshot || getSeedFallbackSnapshot();
+  const base = memorySnapshot || getEmptyCmsSnapshot();
   let savedToCloud = false;
   if (auth.currentUser) {
     await saveCmsSnapshotToFirestore(payload, base);

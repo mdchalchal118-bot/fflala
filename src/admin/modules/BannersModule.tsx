@@ -23,7 +23,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { SafeImage } from '../../components/SafeImage';
 import { useToast } from '../../components/Toast';
-import { CARD_BANNER_IMAGES } from '../../config/banners';
 import { saveAdminCmsState } from '../../services/cmsService';
 import { DEFAULT_BANNER_SETTINGS } from '../../services/seedData';
 import type {
@@ -52,7 +51,7 @@ interface BannerFormState {
 
 const EMPTY_BANNER: BannerFormState = {
   mediaType: 'image',
-  image: CARD_BANNER_IMAGES.hero,
+  image: '',
   videoUrl: '',
   title: '',
   subtitle: '',

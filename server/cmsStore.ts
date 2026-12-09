@@ -4,15 +4,8 @@ import path from 'node:path';
 import {
   DEFAULT_BACKGROUND_MUSIC,
   DEFAULT_BANNER_SETTINGS,
-  DEFAULT_BANNER_SLIDES,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
-  DEFAULT_SERVICE_CATEGORIES,
-  DEMO_CATEGORIES,
-  DEMO_FILES,
-  DEMO_GLORY_PACKAGES,
-  DEMO_TOOLS,
-  DEMO_TOPUP_PRODUCTS,
 } from '../src/services/seedData.ts';
 import type {
   ActivityLogEntry,
@@ -104,31 +97,18 @@ function buildInitialDatabase(): PersistedDatabase {
       ...DEFAULT_PAYMENT_SETTINGS,
       updatedAt: nowIso,
     },
-    banners: DEFAULT_BANNER_SLIDES.map((b) => ({ ...b })),
-    categories: DEMO_CATEGORIES.map((c) => ({ ...c, createdAt: nowIso, updatedAt: nowIso })),
-    tools: DEMO_TOOLS.map((t, idx) => ({
-      ...t,
-      inStock: t.inStock ?? true,
-      sortOrder: t.sortOrder ?? idx + 1,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    })),
-    files: DEMO_FILES.map((f) => ({ ...f, createdAt: nowIso, updatedAt: nowIso })),
-    serviceCategories: DEFAULT_SERVICE_CATEGORIES.map((s) => ({ ...s })),
-    topupProducts: DEMO_TOPUP_PRODUCTS.map((p) => ({ ...p, createdAt: nowIso, updatedAt: nowIso })),
-    gloryPackages: DEMO_GLORY_PACKAGES.map((g) => ({ ...g, createdAt: nowIso, updatedAt: nowIso })),
+    banners: [],
+    categories: [],
+    tools: [],
+    files: [],
+    serviceCategories: [],
+    topupProducts: [],
+    gloryPackages: [],
     orders: [],
     orderTrackers: {},
     messages: [],
     notifications: [],
-    activityLog: [
-      {
-        id: 'act-init',
-        action: 'Platform initialized',
-        target: 'FF LALA HUB CMS',
-        timestamp: nowIso,
-      },
-    ],
+    activityLog: [],
   };
 }
 

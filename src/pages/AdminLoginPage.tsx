@@ -5,7 +5,8 @@ import { ArrowLeft, Eye, EyeOff, Lock, LogIn, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
 export function AdminLoginPage() {
-  const { authReady, isAdmin, loginWithPasscode, signInWithGoogle } = useAuth();
+  const { authReady, isAdmin, loginWithPasscode, signInWithGoogle, authError, clearAuthError } =
+    useAuth();
   const navigate = useNavigate();
 
   const [password, setPassword] = useState('');
@@ -13,6 +14,7 @@ export function AdminLoginPage() {
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [lockedUntil, setLockedUntil] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(0);
 
@@ -44,9 +46,10 @@ export function AdminLoginPage() {
 
   async function handlePasscodeSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (secondsLeft > 0 || submitting) return;
+    if (secondsLeft > 0 || submitting || googleLoading) return;
     setSubmitting(true);
     setError('');
+    clearAuthError();
     try {
       const res = await loginWithPasscode(password);
       if (res.ok) {
@@ -65,6 +68,22 @@ export function AdminLoginPage() {
       setSubmitting(false);
     }
   }
+
+  async function handleGoogleLogin() {
+    if (submitting || googleLoading) return;
+    setGoogleLoading(true);
+    setError('');
+    clearAuthError();
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
+
+  const displayedError = error || authError || '';
 
   return (
     <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center px-4 py-12">
@@ -95,17 +114,33 @@ export function AdminLoginPage() {
                 Admin Access
               </h1>
               <p className="text-xs text-[#4B5563]">
-                Sign in with administrator password
+                Sign in with Google or administrator password
               </p>
             </div>
           </div>
         </div>
 
-        {error && (
-          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
-            {secondsLeft > 0 ? `Too many attempts. Locked for ${secondsLeft}s.` : error}
+        {displayedError && (
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 leading-relaxed">
+            {secondsLeft > 0 ? `Too many attempts. Locked for ${secondsLeft}s.` : displayedError}
           </div>
         )}
+
+        <button
+          type="button"
+          disabled={googleLoading || submitting}
+          onClick={() => void handleGoogleLogin()}
+          className="btn-3d btn-3d-glass w-full inline-flex items-center justify-center gap-2 px-4 min-h-[46px] text-xs font-semibold disabled:opacity-60 cursor-pointer"
+        >
+          <LogIn className="w-4 h-4 text-[#2563EB]" />
+          <span>{googleLoading ? 'Signing in with Google...' : 'Sign In with Google'}</span>
+        </button>
+
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-slate-200" />
+          <span className="shrink mx-3 text-[11px] font-medium text-[#6B7280]">OR</span>
+          <div className="flex-grow border-t border-slate-200" />
+        </div>
 
         <form onSubmit={handlePasscodeSubmit} className="space-y-4">
           <div>
@@ -117,7 +152,7 @@ export function AdminLoginPage() {
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
-                disabled={secondsLeft > 0 || submitting}
+                disabled={secondsLeft > 0 || submitting || googleLoading}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
@@ -135,26 +170,12 @@ export function AdminLoginPage() {
 
           <button
             type="submit"
-            disabled={secondsLeft > 0 || submitting || !password}
-            className="btn-3d btn-3d-green w-full min-h-[46px] text-sm font-semibold disabled:opacity-55"
+            disabled={secondsLeft > 0 || submitting || googleLoading || !password}
+            className="btn-3d btn-3d-green w-full min-h-[46px] text-sm font-semibold disabled:opacity-55 cursor-pointer"
           >
             {secondsLeft > 0 ? `Locked (${secondsLeft}s)` : submitting ? 'Signing in...' : 'Open Admin Dashboard'}
           </button>
         </form>
-
-        <div className="pt-4 border-t border-slate-200 space-y-2">
-          <p className="text-[11px] text-[#6B7280] text-center">
-            Optional Firebase Cloud Sync Login
-          </p>
-          <button
-            type="button"
-            onClick={() => void signInWithGoogle().catch(() => {})}
-            className="btn-3d btn-3d-glass w-full inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold"
-          >
-            <LogIn className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>Sign In with Google</span>
-          </button>
-        </div>
       </motion.div>
     </div>
   );

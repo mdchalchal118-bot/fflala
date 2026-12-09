@@ -6,9 +6,18 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
 import { APP_BUILD_ID, db } from '../firebase/config';
-import { fetchPublicCmsState, getSeedFallbackSnapshot } from '../services/cmsService';
+import { getEmptyCmsSnapshot } from '../services/cmsService';
 import {
   DEFAULT_BACKGROUND_MUSIC,
   DEFAULT_BANNER_SETTINGS,
@@ -40,45 +49,117 @@ interface CmsContextValue {
 
 const CmsContext = createContext<CmsContextValue | null>(null);
 
+const INITIAL_FIRESTORE_KEYS = [
+  'settings',
+  'payments',
+  'banners',
+  'categories',
+  'tools',
+  'files',
+  'serviceCategories',
+  'topupProducts',
+  'gloryPackages',
+] as const;
+
+function normalizePublicSettings(raw?: Partial<WebsitePublicSettings> | null): WebsitePublicSettings {
+  return {
+    ...DEFAULT_PUBLIC_SETTINGS,
+    ...(raw || {}),
+    bannerSettings: {
+      ...DEFAULT_BANNER_SETTINGS,
+      ...(raw?.bannerSettings || {}),
+    },
+    announcementBar: {
+      ...DEFAULT_PUBLIC_SETTINGS.announcementBar!,
+      ...(raw?.announcementBar || {}),
+    },
+    maintenanceMode: {
+      ...DEFAULT_PUBLIC_SETTINGS.maintenanceMode!,
+      ...(raw?.maintenanceMode || {}),
+    },
+    backgroundMusic: {
+      ...DEFAULT_BACKGROUND_MUSIC,
+      ...(raw?.backgroundMusic || {}),
+    },
+  };
+}
+
 export function CmsProvider({ children }: { children: React.ReactNode }) {
-  const [cms, setCms] = useState<CmsStateSnapshot>(() => getSeedFallbackSnapshot());
+  const [cms, setCms] = useState<CmsStateSnapshot>(() => getEmptyCmsSnapshot());
   const [loading, setLoading] = useState(true);
   const [isLocalFallback, setIsLocalFallback] = useState(false);
   const [firestoreLive, setFirestoreLive] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   const initialAppVersionRef = useRef<number | null>(null);
-  const catalogInitializedRef = useRef(false);
   const lastVersionCheckRef = useRef(0);
-  const latestCollectionsRef = useRef<{
-    banners: BannerSlideItem[] | null;
-    categories: Category[] | null;
-    tools: Tool[] | null;
-    files: ManagedFile[] | null;
-    serviceCategories: ServiceCategoryCard[] | null;
-    topupProducts: TopupProduct[] | null;
-    gloryPackages: GloryPackage[] | null;
-  }>({
-    banners: null,
-    categories: null,
-    tools: null,
-    files: null,
-    serviceCategories: null,
-    topupProducts: null,
-    gloryPackages: null,
-  });
 
   const refreshCms = useCallback(async () => {
     try {
-      const res = await fetchPublicCmsState();
-      if (!catalogInitializedRef.current) {
-        setCms((prev) => ({
-          ...prev,
-          ...res.data,
-          settings: { ...prev.settings, ...res.data.settings },
-        }));
-      }
-      setIsLocalFallback(res.isLocalFallback && !catalogInitializedRef.current);
+      const [
+        settingsSnap,
+        paymentsSnap,
+        bannersSnap,
+        categoriesSnap,
+        toolsSnap,
+        filesSnap,
+        serviceCatsSnap,
+        topupsSnap,
+        glorySnap,
+      ] = await Promise.all([
+        getDoc(doc(db, 'website_settings', 'public')),
+        getDoc(doc(db, 'website_settings', 'payments')),
+        getDocs(query(collection(db, 'banners'), where('active', '==', true), limit(50))),
+        getDocs(query(collection(db, 'categories'), limit(50))),
+        getDocs(
+          query(
+            collection(db, 'tools'),
+            where('status', '==', 'PUBLIC'),
+            where('isPublished', '==', true),
+            limit(60)
+          )
+        ),
+        getDocs(query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100))),
+        getDocs(query(collection(db, 'service_categories'), where('isPublished', '==', true), limit(40))),
+        getDocs(query(collection(db, 'topup_products'), where('isEnabled', '==', true), limit(100))),
+        getDocs(query(collection(db, 'glory_packages'), where('isEnabled', '==', true), limit(100))),
+      ]);
+
+      const settings = normalizePublicSettings(
+        settingsSnap.exists() ? (settingsSnap.data() as WebsitePublicSettings) : null
+      );
+      const paymentSettings: PaymentSettings = paymentsSnap.exists()
+        ? { ...DEFAULT_PAYMENT_SETTINGS, ...(paymentsSnap.data() as PaymentSettings) }
+        : DEFAULT_PAYMENT_SETTINGS;
+
+      setCms((prev) => ({
+        ...prev,
+        settings,
+        paymentSettings,
+        banners: bannersSnap.docs
+          .map((d) => d.data() as BannerSlideItem)
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+        categories: categoriesSnap.docs
+          .map((d) => d.data() as Category)
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+        tools: toolsSnap.docs
+          .map((d) => d.data() as Tool)
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+        files: filesSnap.docs.map((d) => d.data() as ManagedFile),
+        serviceCategories: serviceCatsSnap.docs
+          .map((d) => d.data() as ServiceCategoryCard)
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+        topupProducts: topupsSnap.docs
+          .map((d) => d.data() as TopupProduct)
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+        gloryPackages: glorySnap.docs
+          .map((d) => d.data() as GloryPackage)
+          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+      }));
+      setFirestoreLive(true);
+      setIsLocalFallback(false);
+    } catch {
+      // Listeners remain primary; ignore transient refresh failure
     } finally {
       setLoading(false);
     }
@@ -120,7 +201,6 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshCms();
     void checkForDeployedBuildUpdate();
 
     const onUpdated = () => {
@@ -143,12 +223,25 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshCms, checkForDeployedBuildUpdate]);
 
-  // Real-time Firestore listeners so admin changes push to all visitors live
+  // Real-time Firebase Firestore listeners — strictly live database data, zero demo flashes
   useEffect(() => {
     const unsubs: Array<() => void> = [];
+    const settled = new Set<string>();
 
-    const logSnapshotError = (label: string, err: unknown) => {
+    const markSettled = (key: string) => {
+      settled.add(key);
+      if (settled.size >= INITIAL_FIRESTORE_KEYS.length) {
+        setLoading(false);
+      }
+    };
+
+    const safetyTimeoutId = window.setTimeout(() => {
+      setLoading(false);
+    }, 6000);
+
+    const logSnapshotError = (label: string, key: string, err: unknown) => {
       console.error(`Firestore live listener error (${label}):`, err);
+      markSettled(key);
     };
 
     try {
@@ -156,28 +249,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           doc(db, 'website_settings', 'public'),
           (snap) => {
-            if (!snap.exists()) return;
-            const raw = snap.data() as WebsitePublicSettings;
-            const mergedSettings: WebsitePublicSettings = {
-              ...DEFAULT_PUBLIC_SETTINGS,
-              ...raw,
-              bannerSettings: {
-                ...DEFAULT_BANNER_SETTINGS,
-                ...(raw.bannerSettings || {}),
-              },
-              announcementBar: {
-                ...DEFAULT_PUBLIC_SETTINGS.announcementBar!,
-                ...(raw.announcementBar || {}),
-              },
-              maintenanceMode: {
-                ...DEFAULT_PUBLIC_SETTINGS.maintenanceMode!,
-                ...(raw.maintenanceMode || {}),
-              },
-              backgroundMusic: {
-                ...DEFAULT_BACKGROUND_MUSIC,
-                ...(raw.backgroundMusic || {}),
-              },
-            };
+            const raw = snap.exists() ? (snap.data() as WebsitePublicSettings) : null;
+            const mergedSettings = normalizePublicSettings(raw);
 
             const remoteVersion = Number(mergedSettings.appVersion) || 1;
             if (initialAppVersionRef.current === null) {
@@ -186,34 +259,15 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               setUpdateAvailable(true);
             }
 
-            const isInit = Boolean(mergedSettings.catalogInitialized);
-            catalogInitializedRef.current = isInit;
             setFirestoreLive(true);
             setIsLocalFallback(false);
-            setLoading(false);
-
-            setCms((prev) => {
-              const buffered = latestCollectionsRef.current;
-              return {
-                ...prev,
-                settings: mergedSettings,
-                ...(isInit && buffered.banners !== null ? { banners: buffered.banners } : {}),
-                ...(isInit && buffered.categories !== null ? { categories: buffered.categories } : {}),
-                ...(isInit && buffered.tools !== null ? { tools: buffered.tools } : {}),
-                ...(isInit && buffered.files !== null ? { files: buffered.files } : {}),
-                ...(isInit && buffered.serviceCategories !== null
-                  ? { serviceCategories: buffered.serviceCategories }
-                  : {}),
-                ...(isInit && buffered.topupProducts !== null
-                  ? { topupProducts: buffered.topupProducts }
-                  : {}),
-                ...(isInit && buffered.gloryPackages !== null
-                  ? { gloryPackages: buffered.gloryPackages }
-                  : {}),
-              };
-            });
+            setCms((prev) => ({
+              ...prev,
+              settings: mergedSettings,
+            }));
+            markSettled('settings');
           },
-          (err) => logSnapshotError('website_settings/public', err)
+          (err) => logSnapshotError('website_settings/public', 'settings', err)
         )
       );
 
@@ -221,14 +275,16 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           doc(db, 'website_settings', 'payments'),
           (snap) => {
-            if (!snap.exists()) return;
-            const raw = snap.data() as PaymentSettings;
+            const raw = snap.exists() ? (snap.data() as PaymentSettings) : null;
             setCms((prev) => ({
               ...prev,
-              paymentSettings: { ...DEFAULT_PAYMENT_SETTINGS, ...raw },
+              paymentSettings: raw
+                ? { ...DEFAULT_PAYMENT_SETTINGS, ...raw }
+                : DEFAULT_PAYMENT_SETTINGS,
             }));
+            markSettled('payments');
           },
-          (err) => logSnapshotError('website_settings/payments', err)
+          (err) => logSnapshotError('website_settings/payments', 'payments', err)
         )
       );
 
@@ -239,11 +295,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as BannerSlideItem)
               .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-            latestCollectionsRef.current.banners = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, banners: list }));
+            markSettled('banners');
           },
-          (err) => logSnapshotError('banners', err)
+          (err) => logSnapshotError('banners', 'banners', err)
         )
       );
 
@@ -254,11 +309,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as Category)
               .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-            latestCollectionsRef.current.categories = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, categories: list }));
+            markSettled('categories');
           },
-          (err) => logSnapshotError('categories', err)
+          (err) => logSnapshotError('categories', 'categories', err)
         )
       );
 
@@ -274,11 +328,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as Tool)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            latestCollectionsRef.current.tools = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, tools: list }));
+            markSettled('tools');
           },
-          (err) => logSnapshotError('tools', err)
+          (err) => logSnapshotError('tools', 'tools', err)
         )
       );
 
@@ -287,11 +340,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100)),
           (snap) => {
             const list = snap.docs.map((d) => d.data() as ManagedFile);
-            latestCollectionsRef.current.files = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, files: list }));
+            markSettled('files');
           },
-          (err) => logSnapshotError('files', err)
+          (err) => logSnapshotError('files', 'files', err)
         )
       );
 
@@ -302,11 +354,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as ServiceCategoryCard)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            latestCollectionsRef.current.serviceCategories = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, serviceCategories: list }));
+            markSettled('serviceCategories');
           },
-          (err) => logSnapshotError('service_categories', err)
+          (err) => logSnapshotError('service_categories', 'serviceCategories', err)
         )
       );
 
@@ -317,11 +368,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as TopupProduct)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            latestCollectionsRef.current.topupProducts = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, topupProducts: list }));
+            markSettled('topupProducts');
           },
-          (err) => logSnapshotError('topup_products', err)
+          (err) => logSnapshotError('topup_products', 'topupProducts', err)
         )
       );
 
@@ -332,18 +382,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as GloryPackage)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            latestCollectionsRef.current.gloryPackages = list;
-            if (snap.empty && !catalogInitializedRef.current) return;
             setCms((prev) => ({ ...prev, gloryPackages: list }));
+            markSettled('gloryPackages');
           },
-          (err) => logSnapshotError('glory_packages', err)
+          (err) => logSnapshotError('glory_packages', 'gloryPackages', err)
         )
       );
     } catch (err) {
       console.error('Firestore listener setup failed:', err);
+      setLoading(false);
     }
 
     return () => {
+      window.clearTimeout(safetyTimeoutId);
       unsubs.forEach((unsub) => {
         try {
           unsub();

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Eye, EyeOff, Lock, ShieldCheck, X } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogIn, ShieldCheck, X } from 'lucide-react';
 import { ADMIN_ACCESS_CONFIG } from '../config/adminConfig';
 import { useAuth } from '../hooks/useAuth';
 
@@ -15,12 +15,13 @@ export function SecretAdminModal({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const { isAdmin, loginWithPasscode } = useAuth();
+  const { isAdmin, loginWithPasscode, signInWithGoogle, authError, clearAuthError } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number>(() => {
@@ -42,9 +43,10 @@ export function SecretAdminModal({
     }
     setPassword('');
     setError('');
+    clearAuthError();
     const t = window.setTimeout(() => inputRef.current?.focus(), 80);
     return () => window.clearTimeout(t);
-  }, [open, isAdmin, navigate, onClose]);
+  }, [open, isAdmin, navigate, onClose, clearAuthError]);
 
   useEffect(() => {
     if (lockedUntil <= Date.now()) {
@@ -73,10 +75,11 @@ export function SecretAdminModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (secondsLeft > 0 || submitting) return;
+    if (secondsLeft > 0 || submitting || googleLoading) return;
 
     setSubmitting(true);
     setError('');
+    clearAuthError();
     try {
       const res = await loginWithPasscode(password);
       if (res.ok) {
@@ -106,6 +109,22 @@ export function SecretAdminModal({
       setSubmitting(false);
     }
   }
+
+  async function handleGoogleSignIn() {
+    if (submitting || googleLoading) return;
+    setGoogleLoading(true);
+    setError('');
+    clearAuthError();
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
+
+  const displayedError = error || authError || '';
 
   return (
     <AnimatePresence>
@@ -149,7 +168,7 @@ export function SecretAdminModal({
                     Admin Access
                   </h2>
                   <p className="text-xs text-[#6B7280] mt-0.5">
-                    Enter administrator password
+                    Sign in with Google or password
                   </p>
                 </div>
               </div>
@@ -163,13 +182,29 @@ export function SecretAdminModal({
               </button>
             </div>
 
-            {error && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+            {displayedError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 leading-relaxed">
                 {secondsLeft > 0
                   ? `Locked due to ${ADMIN_ACCESS_CONFIG.maxFailedAttempts} wrong attempts. Retry in ${secondsLeft}s.`
-                  : error}
+                  : displayedError}
               </div>
             )}
+
+            <button
+              type="button"
+              disabled={googleLoading || submitting}
+              onClick={() => void handleGoogleSignIn()}
+              className="btn-3d btn-3d-glass w-full inline-flex items-center justify-center gap-2 px-4 min-h-[46px] text-xs font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              <LogIn className="w-4 h-4 text-[#2563EB]" />
+              <span>{googleLoading ? 'Signing in with Google...' : 'Sign In with Google'}</span>
+            </button>
+
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-grow border-t border-slate-200" />
+              <span className="shrink mx-3 text-[11px] font-medium text-[#6B7280]">OR</span>
+              <div className="flex-grow border-t border-slate-200" />
+            </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -182,7 +217,7 @@ export function SecretAdminModal({
                     ref={inputRef}
                     type={showPassword ? 'text' : 'password'}
                     required
-                    disabled={secondsLeft > 0 || submitting}
+                    disabled={secondsLeft > 0 || submitting || googleLoading}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password"
@@ -202,7 +237,7 @@ export function SecretAdminModal({
 
               <button
                 type="submit"
-                disabled={secondsLeft > 0 || submitting || !password}
+                disabled={secondsLeft > 0 || submitting || googleLoading || !password}
                 className="btn-3d btn-3d-green w-full min-h-[46px] text-sm font-semibold disabled:opacity-55 cursor-pointer"
               >
                 {secondsLeft > 0

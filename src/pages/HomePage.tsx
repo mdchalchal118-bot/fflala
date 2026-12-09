@@ -7,7 +7,7 @@ import { CardBanner } from '../components/CardBanner';
 import { useToast } from '../components/Toast';
 import { TutorialVideoButton } from '../components/TutorialVideoButton';
 import { TutorialVideoModal } from '../components/TutorialVideoModal';
-import { CARD_BANNER_IMAGES, resolveCardBanner } from '../config/banners';
+import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
 import { recordToolDownload } from '../services/cmsService';
 import { fetchFileById, triggerFileDownload } from '../services/firestoreService';
@@ -17,6 +17,7 @@ import {
   isSafeAppLink,
   isSafeUrl,
   isValidHttpUrl,
+  openExternalUrl,
 } from '../utils/validation';
 
 export function HomePage() {
@@ -147,7 +148,12 @@ export function HomePage() {
                   tool.downloadFileId ||
                   (tool.downloadUrl && isSafeUrl(tool.downloadUrl))
               );
-              const hasTutorialVideo = Boolean(extractYouTubeVideoId(tool.videoLink));
+              const hasTutorialVideo = isValidHttpUrl(tool.videoLink);
+              const isYouTubeTutorial = Boolean(extractYouTubeVideoId(tool.videoLink));
+              const bannerUrl = resolveCardBanner(tool.id, tool.thumbnailUrl);
+              const categoryLabel = tool.categoryName?.trim() || '';
+              const versionLabel = tool.version?.trim() || '';
+              const shortDesc = tool.shortDescription?.trim() || '';
               const detailsHref =
                 tool.detailsLink && isSafeAppLink(tool.detailsLink)
                   ? tool.detailsLink
@@ -169,54 +175,57 @@ export function HomePage() {
                     outOfStock ? 'opacity-70 grayscale-[0.25]' : ''
                   }`}
                 >
-                  <div className="relative shrink-0">
-                    {isExternalDetails ? (
-                      <a href={detailsHref} target="_blank" rel="noopener noreferrer" className="block">
-                        <CardBanner
-                          src={resolveCardBanner(
-                            tool.id,
-                            tool.thumbnailUrl,
-                            CARD_BANNER_IMAGES.automationTool
-                          )}
-                          alt={tool.name}
-                          fallbackLabel={tool.name}
-                        />
-                      </a>
-                    ) : (
-                      <Link to={detailsHref} className="block">
-                        <CardBanner
-                          src={resolveCardBanner(
-                            tool.id,
-                            tool.thumbnailUrl,
-                            CARD_BANNER_IMAGES.automationTool
-                          )}
-                          alt={tool.name}
-                          fallbackLabel={tool.name}
-                        />
-                      </Link>
-                    )}
+                  {bannerUrl && (
+                    <div className="relative shrink-0">
+                      {isExternalDetails ? (
+                        <a href={detailsHref} target="_blank" rel="noopener noreferrer" className="block">
+                          <CardBanner src={bannerUrl} alt={tool.name} fallbackLabel={tool.name} />
+                        </a>
+                      ) : (
+                        <Link to={detailsHref} className="block">
+                          <CardBanner src={bannerUrl} alt={tool.name} fallbackLabel={tool.name} />
+                        </Link>
+                      )}
 
-                    {outOfStock ? (
-                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold shadow-xs">
-                        Out of Stock
-                      </span>
-                    ) : tool.badgeText ? (
-                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#111827]/85 text-white text-[10px] font-bold shadow-xs">
-                        {tool.badgeText}
-                      </span>
-                    ) : null}
-                  </div>
+                      {outOfStock ? (
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold shadow-xs">
+                          Out of Stock
+                        </span>
+                      ) : tool.badgeText ? (
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#111827]/85 text-white text-[10px] font-bold shadow-xs">
+                          {tool.badgeText}
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
 
                   <div className="flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0">
                     <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] min-w-0">
-                        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#1D4ED8] font-semibold tracking-[0.02em] truncate">
-                          {tool.categoryName}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded-md bg-[#12B83B]/10 font-mono text-[10px] sm:text-[11px] font-semibold text-[#0E8A2B] tabular-nums shrink-0">
-                          v{tool.version}
-                        </span>
-                      </div>
+                      {(categoryLabel || versionLabel || (!bannerUrl && (outOfStock || tool.badgeText))) && (
+                        <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {categoryLabel && (
+                              <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#1D4ED8] font-semibold tracking-[0.02em] truncate">
+                                {categoryLabel}
+                              </span>
+                            )}
+                            {!bannerUrl && outOfStock ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                                Out of Stock
+                              </span>
+                            ) : !bannerUrl && tool.badgeText ? (
+                              <span className="px-2 py-0.5 rounded-md bg-[#111827]/85 text-white text-[10px] font-bold">
+                                {tool.badgeText}
+                              </span>
+                            ) : null}
+                          </div>
+                          {versionLabel && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#12B83B]/10 font-mono text-[10px] sm:text-[11px] font-semibold text-[#0E8A2B] tabular-nums shrink-0 ml-auto">
+                              v{versionLabel}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {isExternalDetails ? (
                         <a
@@ -237,9 +246,11 @@ export function HomePage() {
                         </Link>
                       )}
 
-                      <p className="text-[11px] sm:text-xs text-[#4B5563] leading-relaxed line-clamp-2">
-                        {tool.shortDescription}
-                      </p>
+                      {shortDesc && (
+                        <p className="text-[11px] sm:text-xs text-[#4B5563] leading-relaxed line-clamp-2">
+                          {shortDesc}
+                        </p>
+                      )}
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
@@ -289,7 +300,13 @@ export function HomePage() {
                         <TutorialVideoButton
                           size="card"
                           className="sm:col-span-2 w-full"
-                          onClick={() => setTutorialModalTool(tool)}
+                          onClick={() => {
+                            if (isYouTubeTutorial) {
+                              setTutorialModalTool(tool);
+                            } else {
+                              openExternalUrl(tool.videoLink);
+                            }
+                          }}
                         />
                       )}
                     </div>

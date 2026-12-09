@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, CheckCircle2, Copy, Gem, ShieldAlert, X } from 'lucide-react';
 import { CardBanner } from '../components/CardBanner';
 import { useToast } from '../components/Toast';
-import { CARD_BANNER_IMAGES, resolveCardBanner } from '../config/banners';
+import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
 import { submitPublicOrder } from '../services/cmsService';
 import type { TopupProduct, TopupProductType } from '../types';
@@ -195,18 +195,20 @@ export function FreeFireShopPage() {
                 !product.inStock ? 'opacity-65' : ''
               }`}
             >
-              <div className="relative">
-                <CardBanner
-                  src={resolveCardBanner(product.id, product.imageUrl, CARD_BANNER_IMAGES.diamondTopup)}
-                  alt={product.name}
-                  fallbackLabel={product.name}
-                />
-                {product.discountBadge && (
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold shadow-xs">
-                    {product.discountBadge}
-                  </span>
-                )}
-              </div>
+              {resolveCardBanner(product.id, product.imageUrl) && (
+                <div className="relative">
+                  <CardBanner
+                    src={resolveCardBanner(product.id, product.imageUrl)}
+                    alt={product.name}
+                    fallbackLabel={product.name}
+                  />
+                  {product.discountBadge && (
+                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold shadow-xs">
+                      {product.discountBadge}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="flex-1 p-3 sm:p-4 lg:p-5 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
                 <div className="space-y-1.5 sm:space-y-2 min-w-0">

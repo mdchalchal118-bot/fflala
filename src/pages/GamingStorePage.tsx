@@ -17,11 +17,11 @@ import {
 import { BannerSlider } from '../components/BannerSlider';
 import { CardBanner } from '../components/CardBanner';
 import { useToast } from '../components/Toast';
-import { CARD_BANNER_IMAGES, resolveCardBanner } from '../config/banners';
+import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
 import { submitPublicOrder } from '../services/cmsService';
 import type { GloryPackage, OrderType, TopupProduct } from '../types';
-import { isSafeAppLink } from '../utils/validation';
+import { isSafeAppLink, openExternalUrl } from '../utils/validation';
 
 type CheckoutTarget =
   | { kind: 'TOPUP'; product: TopupProduct }
@@ -154,7 +154,7 @@ export function GamingStorePage() {
       !detailsLink.startsWith('/gaming-store?service=')
     ) {
       if (/^https?:\/\//i.test(detailsLink)) {
-        window.open(detailsLink, '_blank', 'noopener,noreferrer');
+        openExternalUrl(detailsLink);
         return;
       }
     }
@@ -170,7 +170,7 @@ export function GamingStorePage() {
   function openCheckout(target: CheckoutTarget) {
     const link = target.kind === 'GLORY' ? target.pkg.purchaseLink : target.product.purchaseLink;
     if (link && isSafeAppLink(link) && /^https?:\/\//i.test(link)) {
-      window.open(link, '_blank', 'noopener,noreferrer');
+      openExternalUrl(link);
       return;
     }
     setCheckoutTarget(target);
@@ -276,99 +276,122 @@ export function GamingStorePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-                {serviceCards.map((service, index) => {
-                  const Icon = service.Icon;
-                  const outOfStock = service.inStock === false;
-                  const isBlue = service.accent === 'blue';
-                  return (
-                    <motion.div
-                      key={service.id}
-                      role="button"
-                      tabIndex={outOfStock ? -1 : 0}
-                      aria-disabled={outOfStock}
-                      onClick={() => {
-                        if (!outOfStock) openCategory(service.slug, service.detailsLink);
-                      }}
-                      onKeyDown={(e) => {
-                        if (!outOfStock && (e.key === 'Enter' || e.key === ' ')) {
-                          e.preventDefault();
-                          openCategory(service.slug, service.detailsLink);
-                        }
-                      }}
-                      initial={{ opacity: 0, y: 20 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, amount: 0.1 }}
-                      transition={{
-                        duration: 0.34,
-                        delay: index * 0.07,
-                        ease: [0.16, 1, 0.3, 1],
-                      }}
-                      className={`cyber-card ${
-                        isBlue ? 'cyber-card-blue' : 'cyber-card-green'
-                      } group min-w-0 flex flex-col overflow-hidden text-left ${
-                        outOfStock ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
-                      }`}
-                    >
-                      <div className="relative w-full shrink-0">
-                        <CardBanner
-                          src={resolveCardBanner(
-                            service.id,
-                            service.imageUrl,
-                            CARD_BANNER_IMAGES.diamondTopup
-                          )}
-                          alt={service.title}
-                          fallbackLabel={service.title}
-                        />
-                        {outOfStock ? (
-                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
-                            Out of Stock
-                          </span>
-                        ) : service.badgeText ? (
-                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#111827]/85 text-white text-[10px] font-bold">
-                            {service.badgeText}
-                          </span>
-                        ) : null}
+              {loading ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="cyber-card overflow-hidden animate-pulse bg-white">
+                      <div className="aspect-[16/10] w-full bg-slate-200/70" />
+                      <div className="p-4 sm:p-5 space-y-3">
+                        <div className="h-3 w-1/2 bg-slate-200 rounded" />
+                        <div className="h-5 w-3/4 bg-slate-200 rounded" />
+                        <div className="h-9 w-full bg-slate-100 rounded-lg" />
                       </div>
-
-                      <div className="flex-1 p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0 w-full">
-                        <div className="space-y-2 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-[0.03em] uppercase ${
-                                isBlue
-                                  ? 'bg-blue-50 text-[#1D4ED8]'
-                                  : 'bg-[#12B83B]/12 text-[#0E8A2B]'
-                              }`}
-                            >
-                              <Icon className="w-3.5 h-3.5 shrink-0" />
-                              <span>{service.countLabel}</span>
-                            </span>
-                            <span className="font-display text-xs font-bold text-[#0F9D32] tabular-nums shrink-0">
-                              {service.meta}
-                            </span>
+                    </div>
+                  ))}
+                </div>
+              ) : serviceCards.length === 0 ? (
+                <div className="cyber-card p-10 text-center space-y-2">
+                  <Sparkles className="w-8 h-8 text-[#12B83B] mx-auto" />
+                  <p className="font-display text-base font-semibold text-[#111827]">
+                    No services published yet
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+                  {serviceCards.map((service, index) => {
+                    const Icon = service.Icon;
+                    const outOfStock = service.inStock === false;
+                    const isBlue = service.accent === 'blue';
+                    const bannerUrl = resolveCardBanner(service.id, service.imageUrl);
+                    return (
+                      <motion.div
+                        key={service.id}
+                        role="button"
+                        tabIndex={outOfStock ? -1 : 0}
+                        aria-disabled={outOfStock}
+                        onClick={() => {
+                          if (!outOfStock) openCategory(service.slug, service.detailsLink);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!outOfStock && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            openCategory(service.slug, service.detailsLink);
+                          }
+                        }}
+                        initial={{ opacity: 0, y: 20 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.1 }}
+                        transition={{
+                          duration: 0.34,
+                          delay: index * 0.07,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        className={`cyber-card ${
+                          isBlue ? 'cyber-card-blue' : 'cyber-card-green'
+                        } group min-w-0 flex flex-col overflow-hidden text-left ${
+                          outOfStock ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+                        }`}
+                      >
+                        {bannerUrl && (
+                          <div className="relative w-full shrink-0">
+                            <CardBanner
+                              src={bannerUrl}
+                              alt={service.title}
+                              fallbackLabel={service.title}
+                            />
+                            {outOfStock ? (
+                              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                                Out of Stock
+                              </span>
+                            ) : service.badgeText ? (
+                              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#111827]/85 text-white text-[10px] font-bold">
+                                {service.badgeText}
+                              </span>
+                            ) : null}
                           </div>
-                          <h2 className="font-display text-base sm:text-lg font-semibold text-[#111827] group-hover:text-[#0F9D32] transition-colors">
-                            {service.title}
-                          </h2>
-                          <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-                            {service.subtitle}
-                          </p>
-                        </div>
+                        )}
 
-                        <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#0F9D32]">
-                          <span>
-                            {outOfStock
-                              ? 'Currently Out of Stock'
-                              : service.buttonText || 'View Packages'}
-                          </span>
-                          <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                        <div className="flex-1 p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0 w-full">
+                          <div className="space-y-2 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold tracking-[0.03em] uppercase ${
+                                  isBlue
+                                    ? 'bg-blue-50 text-[#1D4ED8]'
+                                    : 'bg-[#12B83B]/12 text-[#0E8A2B]'
+                                }`}
+                              >
+                                <Icon className="w-3.5 h-3.5 shrink-0" />
+                                <span>{service.countLabel}</span>
+                              </span>
+                              <span className="font-display text-xs font-bold text-[#0F9D32] tabular-nums shrink-0">
+                                {service.meta}
+                              </span>
+                            </div>
+                            <h2 className="font-display text-base sm:text-lg font-semibold text-[#111827] group-hover:text-[#0F9D32] transition-colors">
+                              {service.title}
+                            </h2>
+                            {service.subtitle && (
+                              <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+                                {service.subtitle}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#0F9D32]">
+                            <span>
+                              {outOfStock
+                                ? 'Currently Out of Stock'
+                                : service.buttonText || 'View Packages'}
+                            </span>
+                            <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                          </div>
                         </div>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </motion.section>
         ) : (
@@ -445,26 +468,24 @@ export function GamingStorePage() {
                           outOfStock ? 'opacity-70 grayscale-[0.25]' : ''
                         }`}
                       >
-                        <div className="relative shrink-0">
-                          <CardBanner
-                            src={resolveCardBanner(
-                              pkg.id,
-                              pkg.imageUrl,
-                              CARD_BANNER_IMAGES.gloryBot
-                            )}
-                            alt={pkg.name}
-                            fallbackLabel={pkg.name}
-                          />
-                          {outOfStock ? (
-                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
-                              Out of Stock
-                            </span>
-                          ) : pkg.discountBadge ? (
-                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#12B83B] text-white text-[10px] font-bold">
-                              {pkg.discountBadge}
-                            </span>
-                          ) : null}
-                        </div>
+                        {resolveCardBanner(pkg.id, pkg.imageUrl) && (
+                          <div className="relative shrink-0">
+                            <CardBanner
+                              src={resolveCardBanner(pkg.id, pkg.imageUrl)}
+                              alt={pkg.name}
+                              fallbackLabel={pkg.name}
+                            />
+                            {outOfStock ? (
+                              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                                Out of Stock
+                              </span>
+                            ) : pkg.discountBadge ? (
+                              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#12B83B] text-white text-[10px] font-bold">
+                                {pkg.discountBadge}
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
 
                         <div className="flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0">
                           <div className="space-y-1.5 min-w-0">
@@ -537,28 +558,24 @@ export function GamingStorePage() {
                         outOfStock ? 'opacity-70 grayscale-[0.25]' : ''
                       }`}
                     >
-                      <div className="relative shrink-0">
-                        <CardBanner
-                          src={resolveCardBanner(
-                            product.id,
-                            product.imageUrl,
-                            activeCategory.slug === 'level-up'
-                              ? CARD_BANNER_IMAGES.levelUpPass
-                              : CARD_BANNER_IMAGES.diamondTopup
-                          )}
-                          alt={product.name}
-                          fallbackLabel={product.name}
-                        />
-                        {outOfStock ? (
-                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
-                            Out of Stock
-                          </span>
-                        ) : product.discountBadge ? (
-                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#12B83B] text-white text-[10px] font-bold">
-                            {product.discountBadge}
-                          </span>
-                        ) : null}
-                      </div>
+                      {resolveCardBanner(product.id, product.imageUrl) && (
+                        <div className="relative shrink-0">
+                          <CardBanner
+                            src={resolveCardBanner(product.id, product.imageUrl)}
+                            alt={product.name}
+                            fallbackLabel={product.name}
+                          />
+                          {outOfStock ? (
+                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                              Out of Stock
+                            </span>
+                          ) : product.discountBadge ? (
+                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#12B83B] text-white text-[10px] font-bold">
+                              {product.discountBadge}
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
 
                       <div className="flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0">
                         <div className="space-y-1.5 min-w-0">

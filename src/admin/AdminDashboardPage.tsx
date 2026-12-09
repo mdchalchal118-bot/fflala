@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cloud, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Cloud, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../hooks/useAuth';
@@ -7,13 +7,10 @@ import { useCmsState } from '../hooks/useCmsState';
 import { AdminLayout, type AdminSection } from '../layouts/AdminLayout';
 import {
   fetchAdminCmsState,
-  getSeedFallbackSnapshot,
+  getEmptyCmsSnapshot,
   markAdminNotificationRead,
 } from '../services/cmsService';
-import {
-  fetchFullAdminSnapshotFromFirestore,
-  saveCmsSnapshotToFirestore,
-} from '../services/firestoreService';
+import { fetchFullAdminSnapshotFromFirestore } from '../services/firestoreService';
 import { DEFAULT_BACKGROUND_MUSIC, DEFAULT_BANNER_SETTINGS } from '../services/seedData';
 import type { CmsStateSnapshot } from '../types';
 import { BackgroundMusicModule } from './modules/BackgroundMusicModule';
@@ -41,77 +38,41 @@ export function AdminDashboardPage() {
 
   const [section, setSection] = useState<AdminSection>('overview');
   const [loading, setLoading] = useState(true);
-  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [signingInGoogle, setSigningInGoogle] = useState(false);
   const [isFallback, setIsFallback] = useState(false);
-  const [cms, setCms] = useState<CmsStateSnapshot>(() => getSeedFallbackSnapshot());
+  const [cms, setCms] = useState<CmsStateSnapshot>(() => getEmptyCmsSnapshot());
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: localOrExpress, isLocalFallback } = await fetchAdminCmsState();
       if (isFirebaseAdmin) {
-        try {
-          const cloud = await fetchFullAdminSnapshotFromFirestore();
-          const isInitialized = Boolean(cloud.settings.catalogInitialized);
-          const hasAnyCloudDocs =
-            isInitialized ||
-            cloud.tools.length > 0 ||
-            cloud.topupProducts.length > 0;
-          const merged: CmsStateSnapshot = hasAnyCloudDocs
-            ? {
-                ...localOrExpress,
-                ...cloud,
-                settings: {
-                  ...localOrExpress.settings,
-                  ...cloud.settings,
-                  bannerSettings: {
-                    ...DEFAULT_BANNER_SETTINGS,
-                    ...(localOrExpress.settings.bannerSettings || {}),
-                    ...(cloud.settings.bannerSettings || {}),
-                  },
-                  backgroundMusic: {
-                    ...DEFAULT_BACKGROUND_MUSIC,
-                    ...(localOrExpress.settings.backgroundMusic || {}),
-                    ...(cloud.settings.backgroundMusic || {}),
-                  },
-                },
-                paymentSettings: {
-                  ...localOrExpress.paymentSettings,
-                  ...cloud.paymentSettings,
-                },
-                banners: isInitialized || cloud.banners.length > 0 ? cloud.banners : localOrExpress.banners,
-                categories:
-                  isInitialized || cloud.categories.length > 0
-                    ? cloud.categories
-                    : localOrExpress.categories,
-                tools: isInitialized || cloud.tools.length > 0 ? cloud.tools : localOrExpress.tools,
-                files: isInitialized || cloud.files.length > 0 ? cloud.files : localOrExpress.files,
-                serviceCategories:
-                  isInitialized || cloud.serviceCategories.length > 0
-                    ? cloud.serviceCategories
-                    : localOrExpress.serviceCategories,
-                topupProducts:
-                  isInitialized || cloud.topupProducts.length > 0
-                    ? cloud.topupProducts
-                    : localOrExpress.topupProducts,
-                gloryPackages:
-                  isInitialized || cloud.gloryPackages.length > 0
-                    ? cloud.gloryPackages
-                    : localOrExpress.gloryPackages,
-                orders: cloud.orders || [],
-                messages: cloud.messages || [],
-                notifications: cloud.notifications || [],
-              }
-            : localOrExpress;
-          setCms(merged);
-          setIsFallback(false);
-        } catch {
-          setCms(localOrExpress);
-          setIsFallback(isLocalFallback);
-        }
+        const cloud = await fetchFullAdminSnapshotFromFirestore();
+        const emptyBase = getEmptyCmsSnapshot();
+        setCms({
+          ...emptyBase,
+          ...cloud,
+          settings: {
+            ...emptyBase.settings,
+            ...cloud.settings,
+            bannerSettings: {
+              ...DEFAULT_BANNER_SETTINGS,
+              ...(cloud.settings.bannerSettings || {}),
+            },
+            backgroundMusic: {
+              ...DEFAULT_BACKGROUND_MUSIC,
+              ...(cloud.settings.backgroundMusic || {}),
+            },
+          },
+          paymentSettings: {
+            ...emptyBase.paymentSettings,
+            ...cloud.paymentSettings,
+          },
+        });
+        setIsFallback(false);
       } else {
-        setCms(localOrExpress);
-        setIsFallback(true);
+        const { data, isLocalFallback } = await fetchAdminCmsState();
+        setCms(data);
+        setIsFallback(isLocalFallback);
       }
       await refreshCms();
     } catch (err) {
@@ -147,49 +108,19 @@ export function AdminDashboardPage() {
     return <Navigate to="/admin/login" replace />;
   }
 
-  async function handleConnectGoogleSync() {
-    setSyncingCloud(true);
+  async function handleGoogleAdminSignIn() {
+    setSigningInGoogle(true);
     try {
       await signInWithGoogle();
-      notify('Google Admin connected', 'success', 'Live Firestore sync is now enabled.');
+      notify('Google Admin signed in', 'success', 'All edits now save directly to Firebase.');
     } catch (err) {
       notify(
         'Google sign-in failed',
         'error',
-        err instanceof Error ? err.message : 'Unable to connect Google Admin.'
+        err instanceof Error ? err.message : 'Unable to sign in with Google.'
       );
     } finally {
-      setSyncingCloud(false);
-    }
-  }
-
-  async function handlePushFullCatalogToCloud() {
-    setSyncingCloud(true);
-    try {
-      await saveCmsSnapshotToFirestore(
-        {
-          settings: { ...cms.settings, catalogInitialized: true },
-          paymentSettings: cms.paymentSettings,
-          banners: cms.banners,
-          categories: cms.categories,
-          tools: cms.tools,
-          files: cms.files,
-          serviceCategories: cms.serviceCategories,
-          topupProducts: cms.topupProducts,
-          gloryPackages: cms.gloryPackages,
-        },
-        cms
-      );
-      await loadAll();
-      notify(
-        'Synced all content live',
-        'success',
-        'Cards, packages, banners, and settings are live on all devices.'
-      );
-    } catch (err) {
-      notify('Cloud sync failed', 'error', err instanceof Error ? err.message : undefined);
-    } finally {
-      setSyncingCloud(false);
+      setSigningInGoogle(false);
     }
   }
 
@@ -227,7 +158,7 @@ export function AdminDashboardPage() {
       isLocalFallback={isFallback}
       onSignOut={() => void handleLogout()}
     >
-      {/* Live Cloud Sync Bar */}
+      {/* Firebase Cloud Status Bar */}
       <div className="mb-5 rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border-slate-200 shadow-xs">
         {isFirebaseAdmin ? (
           <>
@@ -237,21 +168,21 @@ export function AdminDashboardPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#111827]">
-                  Live Firestore Sync Connected
+                  Firebase Live Database Connected
                 </p>
                 <p className="text-[11px] text-[#6B7280] truncate">
-                  Signed in as {user?.email || 'Admin'} — edits update all devices in real time.
+                  Signed in as {user?.email || 'Admin'} — all changes save live to Firebase.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              disabled={syncingCloud}
-              onClick={() => void handlePushFullCatalogToCloud()}
-              className="btn-3d btn-3d-green inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+              disabled={loading}
+              onClick={() => void loadAll()}
+              className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
-              <span>{syncingCloud ? 'Syncing...' : 'Sync Full Catalog to Cloud'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 text-[#12B83B] ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh Data</span>
             </button>
           </>
         ) : (
@@ -262,21 +193,21 @@ export function AdminDashboardPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#111827]">
-                  Firebase Cloud Sync সংযুক্ত করুন (Connect Google Admin Sync)
+                  Google Admin সাইন-ইন করুন
                 </p>
                 <p className="text-[11px] text-[#6B7280]">
-                  সব কার্ড, লিঙ্ক ও ব্যাকগ্রাউন্ড মিউজিক সরাসরি Firebase Firestore ও Storage-এ সেভ করে সব ভিজিটরের জন্য লাইভ করতে Google Admin দিয়ে লগইন করুন।
+                  ক্লাউডে স্থায়ীভাবে কার্ড ও সেটিংস সেভ করতে আপনার অনুমোদিত Google Admin অ্যাকাউন্ট দিয়ে লগইন করুন।
                 </p>
               </div>
             </div>
             <button
               type="button"
-              disabled={syncingCloud}
-              onClick={() => void handleConnectGoogleSync()}
+              disabled={signingInGoogle}
+              onClick={() => void handleGoogleAdminSignIn()}
               className="btn-3d btn-3d-blue inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
             >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>{syncingCloud ? 'Connecting...' : 'Connect Google Admin Sync'}</span>
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{signingInGoogle ? 'Signing in...' : 'Sign In with Google'}</span>
             </button>
           </>
         )}

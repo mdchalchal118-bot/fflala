@@ -47,15 +47,8 @@ import {
 } from '../utils/validation';
 import {
   DEFAULT_BACKGROUND_MUSIC,
-  DEFAULT_BANNER_SLIDES,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
-  DEFAULT_SERVICE_CATEGORIES,
-  DEMO_CATEGORIES,
-  DEMO_FILES,
-  DEMO_GLORY_PACKAGES,
-  DEMO_TOOLS,
-  DEMO_TOPUP_PRODUCTS,
 } from './seedData';
 
 // -----------------------------------------------------------------------------
@@ -154,15 +147,15 @@ export async function saveTool(
     const baseData: Record<string, unknown> = {
       id,
       name: sanitizeString(input.name, 120),
-      slug: slugify(input.slug || input.name),
-      shortDescription: sanitizeString(input.shortDescription, 260),
-      description: sanitizeString(input.description, 8000),
+      slug: slugify(input.slug || input.name) || id,
+      shortDescription: sanitizeString(input.shortDescription || '', 260),
+      description: sanitizeString(input.description || '', 8000),
       features: (input.features || []).map((f) => sanitizeString(f, 200)).filter(Boolean).slice(0, 15),
       installInstructions: sanitizeString(input.installInstructions || '', 4000),
-      categoryId: sanitizeId(input.categoryId),
-      categoryName: sanitizeString(input.categoryName, 60),
-      version: sanitizeString(input.version, 32),
-      releaseDate: sanitizeString(input.releaseDate, 32),
+      categoryId: input.categoryId ? sanitizeId(input.categoryId) : '',
+      categoryName: sanitizeString(input.categoryName || '', 60),
+      version: sanitizeString(input.version || '', 32),
+      releaseDate: sanitizeString(input.releaseDate || '', 32),
       fileSize: sanitizeString(input.fileSize || '', 32),
       fileFormat: sanitizeString(input.fileFormat || '', 24),
       thumbnailUrl: sanitizeString(input.thumbnailUrl || '', 150000),
@@ -1202,15 +1195,15 @@ export async function saveCmsSnapshotToFirestore(
 
   const mapTool = (t: Tool) => ({
     name: sanitizeString(t.name, 120),
-    slug: slugify(t.slug || t.name),
-    shortDescription: sanitizeString(t.shortDescription, 260),
-    description: sanitizeString(t.description || t.shortDescription, 8000),
+    slug: slugify(t.slug || t.name) || sanitizeId(t.id),
+    shortDescription: sanitizeString(t.shortDescription || '', 260),
+    description: sanitizeString(t.description || '', 8000),
     features: (t.features || []).map((f) => sanitizeString(f, 200)).filter(Boolean).slice(0, 15),
     installInstructions: sanitizeString(t.installInstructions || '', 4000),
-    categoryId: sanitizeId(t.categoryId || 'cat-automation'),
-    categoryName: sanitizeString(t.categoryName || 'Automation', 60),
-    version: sanitizeString(t.version || '1.0.0', 32),
-    releaseDate: sanitizeString(t.releaseDate || new Date().toISOString().slice(0, 10), 32),
+    categoryId: t.categoryId ? sanitizeId(t.categoryId) : '',
+    categoryName: sanitizeString(t.categoryName || '', 60),
+    version: sanitizeString(t.version || '', 32),
+    releaseDate: sanitizeString(t.releaseDate || '', 32),
     fileSize: sanitizeString(t.fileSize || '', 32),
     fileFormat: sanitizeString(t.fileFormat || '', 24),
     thumbnailUrl: sanitizeString(t.thumbnailUrl || '', 150000),
@@ -1308,68 +1301,6 @@ export async function saveCmsSnapshotToFirestore(
     sortOrder: Number(g.sortOrder) || 0,
   });
 
-  // On the very first Firestore write, ensure unpatched collections are seeded if empty
-  // so flipping catalogInitialized=true never hides default sections.
-  if (!wasInitialized) {
-    const seedIfEmpty = async <T extends { id: string }>(
-      colName: string,
-      items: T[],
-      mapper: (item: T, existing?: Record<string, unknown>) => Record<string, unknown>
-    ) => {
-      const snap = await getDocs(query(collection(db, colName), limit(1)));
-      if (snap.empty && items.length > 0) {
-        await syncCollectionToFirestore(colName, items, mapper);
-      }
-    };
-
-    const seedTasks: Array<Promise<void>> = [];
-    if (!Array.isArray(patch.banners)) {
-      seedTasks.push(
-        seedIfEmpty('banners', fallbackSnapshot?.banners || DEFAULT_BANNER_SLIDES, mapBanner)
-      );
-    }
-    if (!Array.isArray(patch.categories)) {
-      seedTasks.push(
-        seedIfEmpty('categories', fallbackSnapshot?.categories || DEMO_CATEGORIES, mapCategory)
-      );
-    }
-    if (!Array.isArray(patch.tools)) {
-      seedTasks.push(seedIfEmpty('tools', fallbackSnapshot?.tools || DEMO_TOOLS, mapTool));
-    }
-    if (!Array.isArray(patch.files)) {
-      seedTasks.push(seedIfEmpty('files', fallbackSnapshot?.files || DEMO_FILES, mapManagedFile));
-    }
-    if (!Array.isArray(patch.serviceCategories)) {
-      seedTasks.push(
-        seedIfEmpty(
-          'service_categories',
-          fallbackSnapshot?.serviceCategories || DEFAULT_SERVICE_CATEGORIES,
-          mapServiceCategory
-        )
-      );
-    }
-    if (!Array.isArray(patch.topupProducts)) {
-      seedTasks.push(
-        seedIfEmpty(
-          'topup_products',
-          fallbackSnapshot?.topupProducts || DEMO_TOPUP_PRODUCTS,
-          mapTopupProduct
-        )
-      );
-    }
-    if (!Array.isArray(patch.gloryPackages)) {
-      seedTasks.push(
-        seedIfEmpty(
-          'glory_packages',
-          fallbackSnapshot?.gloryPackages || DEMO_GLORY_PACKAGES,
-          mapGloryPackage
-        )
-      );
-    }
-    if (seedTasks.length > 0) {
-      await Promise.all(seedTasks);
-    }
-  }
 
   if (Array.isArray(patch.banners)) {
     await syncCollectionToFirestore('banners', patch.banners, mapBanner);
@@ -1401,101 +1332,5 @@ export async function saveCmsSnapshotToFirestore(
 
   if (Array.isArray(patch.gloryPackages)) {
     await syncCollectionToFirestore('glory_packages', patch.gloryPackages, mapGloryPackage);
-  }
-}
-
-// -----------------------------------------------------------------------------
-// One-Time Demo Catalog Initialization (Admin Action Only)
-// -----------------------------------------------------------------------------
-export async function initializeDemoCatalogInFirestore(): Promise<void> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error('Admin sign-in required.');
-
-  try {
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
-
-    for (const cat of DEMO_CATEGORIES) {
-      batch.set(doc(db, 'categories', cat.id), {
-        ...cat,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    for (const file of DEMO_FILES) {
-      batch.set(doc(db, 'files', file.id), {
-        ...file,
-        uploadedBy: uid,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    for (const tool of DEMO_TOOLS) {
-      batch.set(doc(db, 'tools', tool.id), {
-        ...tool,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    for (const svc of DEFAULT_SERVICE_CATEGORIES) {
-      batch.set(doc(db, 'service_categories', svc.id), {
-        ...svc,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    for (const banner of DEFAULT_BANNER_SLIDES) {
-      batch.set(doc(db, 'banners', banner.id), {
-        ...banner,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    for (const prod of DEMO_TOPUP_PRODUCTS) {
-      batch.set(doc(db, 'topup_products', prod.id), {
-        ...prod,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    for (const pkg of DEMO_GLORY_PACKAGES) {
-      batch.set(doc(db, 'glory_packages', pkg.id), {
-        ...pkg,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    const existingPublic = await getDoc(doc(db, 'website_settings', 'public'));
-    if (!existingPublic.exists()) {
-      batch.set(doc(db, 'website_settings', 'public'), {
-        ...DEFAULT_PUBLIC_SETTINGS,
-        catalogInitialized: true,
-        updatedAt: now,
-      });
-    } else {
-      batch.update(doc(db, 'website_settings', 'public'), {
-        catalogInitialized: true,
-        updatedAt: now,
-      });
-    }
-
-    const existingPayments = await getDoc(doc(db, 'website_settings', 'payments'));
-    if (!existingPayments.exists()) {
-      batch.set(doc(db, 'website_settings', 'payments'), {
-        ...DEFAULT_PAYMENT_SETTINGS,
-        updatedAt: now,
-      });
-    }
-
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'demo_catalog_seed');
   }
 }

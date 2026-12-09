@@ -21,7 +21,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { SafeImage } from '../../components/SafeImage';
 import { useToast } from '../../components/Toast';
-import { CARD_BANNER_IMAGES } from '../../config/banners';
 import { saveAdminCmsState } from '../../services/cmsService';
 import type {
   AllowedFileExtension,
@@ -30,7 +29,7 @@ import type {
   ServiceCategoryCard,
   Tool,
 } from '../../types';
-import { isValidHttpUrl, isValidYouTubeUrl, slugify } from '../../utils/validation';
+import { isValidHttpUrl, slugify } from '../../utils/validation';
 
 interface ToolFormState {
   id?: string;
@@ -43,6 +42,8 @@ interface ToolFormState {
   categoryId: string;
   version: string;
   releaseDate: string;
+  fileSize: string;
+  fileFormat: string;
   thumbnailUrl: string;
   downloadFileId: string;
   downloadUrl: string;
@@ -65,16 +66,18 @@ const EMPTY_TOOL: ToolFormState = {
   featuresText: '',
   installInstructions: '',
   categoryId: '',
-  version: '1.0.0',
-  releaseDate: new Date().toISOString().slice(0, 10),
-  thumbnailUrl: CARD_BANNER_IMAGES.automationTool,
+  version: '',
+  releaseDate: '',
+  fileSize: '',
+  fileFormat: '',
+  thumbnailUrl: '',
   downloadFileId: '',
   downloadUrl: '',
   downloadLink: '',
   videoLink: '',
   sourceCodeUrl: '',
   detailsLink: '',
-  buttonText: 'View Tool',
+  buttonText: '',
   badgeText: '',
   sortOrder: 1,
   isPublished: true,
@@ -106,7 +109,7 @@ const EMPTY_SVC_CAT: ServiceCatFormState = {
   categoryLabel: 'Service',
   fromPriceText: '',
   badgeText: '',
-  imageUrl: CARD_BANNER_IMAGES.diamondTopup,
+  imageUrl: '',
   buttonText: 'View Packages',
   detailsLink: '',
   kind: 'custom',
@@ -154,7 +157,7 @@ export function CardsAndToolsModule({
 
   const [fileName, setFileName] = useState('');
   const [fileExt, setFileExt] = useState<AllowedFileExtension>('py');
-  const [fileVersion, setFileVersion] = useState('1.0.0');
+  const [fileVersion, setFileVersion] = useState('');
   const [fileMode, setFileMode] = useState<'inline_text' | 'external_url'>('inline_text');
   const [fileUrl, setFileUrl] = useState('');
   const [fileContent, setFileContent] = useState('');
@@ -194,7 +197,6 @@ export function CardsAndToolsModule({
     setVideoLinkError(null);
     setToolForm({
       ...EMPTY_TOOL,
-      categoryId: categories[0]?.id || '',
       sortOrder: sortedTools.length + 1,
     });
     setToolModalOpen(true);
@@ -208,13 +210,15 @@ export function CardsAndToolsModule({
       id: tool.id,
       name: tool.name,
       slug: tool.slug,
-      shortDescription: tool.shortDescription,
-      description: tool.description,
+      shortDescription: tool.shortDescription || '',
+      description: tool.description || '',
       featuresText: (tool.features || []).join('\n'),
       installInstructions: tool.installInstructions || '',
-      categoryId: tool.categoryId,
-      version: tool.version,
-      releaseDate: tool.releaseDate,
+      categoryId: tool.categoryId || '',
+      version: tool.version || '',
+      releaseDate: tool.releaseDate || '',
+      fileSize: tool.fileSize || '',
+      fileFormat: tool.fileFormat || '',
       thumbnailUrl: tool.thumbnailUrl || '',
       downloadFileId: tool.downloadFileId || '',
       downloadUrl: tool.downloadUrl || '',
@@ -222,7 +226,7 @@ export function CardsAndToolsModule({
       videoLink: tool.videoLink || '',
       sourceCodeUrl: tool.sourceCodeUrl || '',
       detailsLink: tool.detailsLink || '',
-      buttonText: tool.buttonText || 'View Tool',
+      buttonText: tool.buttonText || '',
       badgeText: tool.badgeText || '',
       sortOrder: tool.sortOrder ?? 1,
       isPublished: tool.status === 'PUBLIC' && tool.isPublished,
@@ -233,9 +237,14 @@ export function CardsAndToolsModule({
 
   async function handleSaveTool(e: React.FormEvent) {
     e.preventDefault();
+    if (!toolForm.name.trim()) {
+      notify('Title required', 'error', 'Please enter a card title.');
+      return;
+    }
+
     const trimmedDownloadLink = toolForm.downloadLink.trim();
     if (trimmedDownloadLink && !isValidHttpUrl(trimmedDownloadLink)) {
-      const msg = 'সঠিক URL দিন — লিঙ্ক অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।';
+      const msg = 'সঠিক URL দিন — লিঙ্ক অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।';
       setDownloadLinkError(msg);
       notify('Invalid Download Link', 'error', 'Download Link must start with http:// or https://');
       return;
@@ -243,10 +252,10 @@ export function CardsAndToolsModule({
     setDownloadLinkError(null);
 
     const trimmedVideoLink = toolForm.videoLink.trim();
-    if (trimmedVideoLink && !isValidYouTubeUrl(trimmedVideoLink)) {
-      const msg = 'সঠিক YouTube ভিডিও লিঙ্ক দিন (youtube.com অথবা youtu.be)।';
+    if (trimmedVideoLink && !isValidHttpUrl(trimmedVideoLink)) {
+      const msg = 'সঠিক URL দিন — ভিডিও লিঙ্ক অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।';
       setVideoLinkError(msg);
-      notify('Invalid YouTube Link', 'error', 'Please enter a valid youtube.com or youtu.be video link.');
+      notify('Invalid Video Link', 'error', 'Video Link must start with http:// or https://');
       return;
     }
     setVideoLinkError(null);
@@ -254,7 +263,7 @@ export function CardsAndToolsModule({
     try {
       let nextCategories = [...categories];
       let catId = toolForm.categoryId;
-      let catNameResolved = categories.find((c) => c.id === catId)?.name || 'General';
+      let catNameResolved = catId ? categories.find((c) => c.id === catId)?.name || '' : '';
 
       if (inlineNewCat.trim()) {
         const cleanName = inlineNewCat.trim();
@@ -269,14 +278,18 @@ export function CardsAndToolsModule({
         catNameResolved = newCat.name;
       }
 
-      const id = toolForm.id || `tool-${slugify(toolForm.name) || Date.now()}`;
+      const baseId = `tool-${slugify(toolForm.name)}`;
+      const uniqueNewId = sortedTools.some((t) => t.id === baseId)
+        ? `${baseId}-${Date.now().toString().slice(-4)}`
+        : baseId;
+      const id = toolForm.id || uniqueNewId;
       const existing = sortedTools.find((t) => t.id === id);
       const record: Tool = {
         id,
         name: toolForm.name.trim(),
         slug: slugify(toolForm.slug || toolForm.name) || id,
         shortDescription: toolForm.shortDescription.trim(),
-        description: toolForm.description.trim() || toolForm.shortDescription.trim(),
+        description: toolForm.description.trim(),
         features: toolForm.featuresText
           .split('\n')
           .map((s) => s.trim())
@@ -284,8 +297,10 @@ export function CardsAndToolsModule({
         installInstructions: toolForm.installInstructions.trim(),
         categoryId: catId,
         categoryName: catNameResolved,
-        version: toolForm.version.trim() || '1.0.0',
-        releaseDate: toolForm.releaseDate || new Date().toISOString().slice(0, 10),
+        version: toolForm.version.trim(),
+        releaseDate: toolForm.releaseDate.trim(),
+        fileSize: toolForm.fileSize.trim(),
+        fileFormat: toolForm.fileFormat.trim(),
         thumbnailUrl: toolForm.thumbnailUrl.trim(),
         downloadFileId: toolForm.downloadFileId || undefined,
         downloadUrl: toolForm.downloadUrl.trim() || undefined,
@@ -293,7 +308,7 @@ export function CardsAndToolsModule({
         videoLink: trimmedVideoLink || undefined,
         sourceCodeUrl: toolForm.sourceCodeUrl.trim() || undefined,
         detailsLink: toolForm.detailsLink.trim() || undefined,
-        buttonText: toolForm.buttonText.trim() || 'View Tool',
+        buttonText: toolForm.buttonText.trim() || undefined,
         badgeText: toolForm.badgeText.trim() || undefined,
         sortOrder: Number(toolForm.sortOrder) || 1,
         status: toolForm.isPublished ? 'PUBLIC' : 'DRAFT',
@@ -446,7 +461,7 @@ export function CardsAndToolsModule({
         categoryLabel: svcForm.categoryLabel.trim() || 'Service',
         fromPriceText: svcForm.fromPriceText.trim() || undefined,
         badgeText: svcForm.badgeText.trim() || undefined,
-        imageUrl: svcForm.imageUrl.trim() || CARD_BANNER_IMAGES.diamondTopup,
+        imageUrl: svcForm.imageUrl.trim(),
         buttonText: svcForm.buttonText.trim() || 'View Packages',
         detailsLink: svcForm.detailsLink.trim() || undefined,
         kind: svcForm.kind,
@@ -589,7 +604,7 @@ export function CardsAndToolsModule({
       mimeType: 'application/octet-stream',
       sizeBytes,
       sizeLabel: sizeBytes > 1024 ? `${(sizeBytes / 1024).toFixed(1)} KB` : `${sizeBytes || 1} B`,
-      version: fileVersion.trim() || '1.0.0',
+      version: fileVersion.trim() || '-',
       visibility: 'PUBLIC',
       storageType: fileMode,
       downloadUrl: fileMode === 'external_url' ? fileUrl.trim() : undefined,
@@ -696,19 +711,23 @@ export function CardsAndToolsModule({
                   }`}
                 >
                   <div className="flex items-start gap-3.5 p-4">
-                    <div className="w-24 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
-                      <SafeImage
-                        src={tool.thumbnailUrl || CARD_BANNER_IMAGES.automationTool}
-                        alt={tool.name}
-                        fallbackLabel={tool.name}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
+                    {tool.thumbnailUrl && (
+                      <div className="w-24 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
+                        <SafeImage
+                          src={tool.thumbnailUrl}
+                          alt={tool.name}
+                          fallbackLabel={tool.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1D4ED8] text-[10px] font-bold">
-                          {tool.categoryName}
-                        </span>
+                        {tool.categoryName && (
+                          <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1D4ED8] text-[10px] font-bold">
+                            {tool.categoryName}
+                          </span>
+                        )}
                         {!published && (
                           <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
                             Draft
@@ -728,9 +747,11 @@ export function CardsAndToolsModule({
                       <h3 className="font-display text-sm font-bold text-[#111827] truncate">
                         {tool.name}
                       </h3>
-                      <p className="text-xs text-[#6B7280] line-clamp-2">{tool.shortDescription}</p>
+                      {tool.shortDescription && (
+                        <p className="text-xs text-[#6B7280] line-clamp-2">{tool.shortDescription}</p>
+                      )}
                       <p className="text-[11px] font-mono text-[#6B7280]">
-                        v{tool.version} · #{tool.sortOrder ?? idx + 1}
+                        {tool.version ? `v${tool.version} · ` : ''}#{tool.sortOrder ?? idx + 1}
                       </p>
                     </div>
                   </div>
@@ -831,14 +852,16 @@ export function CardsAndToolsModule({
                 className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex flex-col"
               >
                 <div className="flex items-start gap-3.5 p-4">
-                  <div className="w-24 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
-                    <SafeImage
-                      src={svc.imageUrl}
-                      alt={svc.title}
-                      fallbackLabel={svc.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
+                  {svc.imageUrl && (
+                    <div className="w-24 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
+                      <SafeImage
+                        src={svc.imageUrl}
+                        alt={svc.title}
+                        fallbackLabel={svc.title}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1D4ED8] text-[10px] font-bold">
@@ -1018,7 +1041,7 @@ export function CardsAndToolsModule({
                   type="text"
                   value={fileVersion}
                   onChange={(e) => setFileVersion(e.target.value)}
-                  placeholder="v1.0.0"
+                  placeholder="Version (Optional)"
                   className="px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-mono text-[#111827]"
                 />
               </div>
@@ -1128,6 +1151,7 @@ export function CardsAndToolsModule({
                       onChange={(e) => setToolForm({ ...toolForm, categoryId: e.target.value })}
                       className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827]"
                     >
+                      <option value="">No Category (Optional)</option>
                       {categories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -1152,10 +1176,11 @@ export function CardsAndToolsModule({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1">Short Description *</label>
+                  <label className="block text-xs font-semibold text-[#374151] mb-1">
+                    Short Description <span className="font-normal text-[#6B7280]">(Optional)</span>
+                  </label>
                   <input
                     type="text"
-                    required
                     maxLength={200}
                     value={toolForm.shortDescription}
                     onChange={(e) => setToolForm({ ...toolForm, shortDescription: e.target.value })}
@@ -1164,18 +1189,49 @@ export function CardsAndToolsModule({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1">Full Details</label>
+                  <label className="block text-xs font-semibold text-[#374151] mb-1">
+                    Overview / Full Details <span className="font-normal text-[#6B7280]">(Optional)</span>
+                  </label>
                   <textarea
                     rows={3}
                     value={toolForm.description}
                     onChange={(e) => setToolForm({ ...toolForm, description: e.target.value })}
+                    placeholder="Details পেজের Overview-এ যা দেখাতে চান (খালি রাখলে সেকশন দেখাবে না)"
                     className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#374151] mb-1">
+                    Key Features <span className="font-normal text-[#6B7280]">(Optional — প্রতি লাইনে একটি)</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={toolForm.featuresText}
+                    onChange={(e) => setToolForm({ ...toolForm, featuresText: e.target.value })}
+                    placeholder="প্রতি লাইনে একটি করে ফিচার লিখুন (খালি রাখলে Key Features দেখাবে না)"
+                    className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#374151] mb-1">
+                    Installation Instructions <span className="font-normal text-[#6B7280]">(Optional)</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={toolForm.installInstructions}
+                    onChange={(e) => setToolForm({ ...toolForm, installInstructions: e.target.value })}
+                    placeholder="ব্যবহার বা ইন্সটলেশন নির্দেশনা লিখুন (খালি রাখলে সেকশন দেখাবে না)"
+                    className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-mono text-[#111827]"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Version</label>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      Version <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    </label>
                     <input
                       type="text"
                       value={toolForm.version}
@@ -1184,7 +1240,48 @@ export function CardsAndToolsModule({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Badge Text</label>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      File Size <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={toolForm.fileSize}
+                      onChange={(e) => setToolForm({ ...toolForm, fileSize: e.target.value })}
+                      placeholder="e.g. 12 MB"
+                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      Format <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={toolForm.fileFormat}
+                      onChange={(e) => setToolForm({ ...toolForm, fileFormat: e.target.value })}
+                      placeholder="e.g. ZIP / APK"
+                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      Updated Date <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={toolForm.releaseDate}
+                      onChange={(e) => setToolForm({ ...toolForm, releaseDate: e.target.value })}
+                      placeholder="e.g. Dec 2026"
+                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      Badge Text <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    </label>
                     <input
                       type="text"
                       maxLength={24}
@@ -1195,7 +1292,9 @@ export function CardsAndToolsModule({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Button Text</label>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      Button Text <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    </label>
                     <input
                       type="text"
                       maxLength={32}
@@ -1233,7 +1332,7 @@ export function CardsAndToolsModule({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#374151] mb-1">
-                    ইউটিউব ভিডিও লিঙ্ক (YouTube Video Link) <span className="font-normal text-[#6B7280]">(Optional)</span>
+                    ভিডিও লিঙ্ক (Video Link) <span className="font-normal text-[#6B7280]">(Optional)</span>
                   </label>
                   <input
                     type="text"
@@ -1242,7 +1341,7 @@ export function CardsAndToolsModule({
                       setToolForm({ ...toolForm, videoLink: e.target.value });
                       if (videoLinkError) setVideoLinkError(null);
                     }}
-                    placeholder="https://www.youtube.com/watch?v=... বা https://youtu.be/..."
+                    placeholder="https://youtube.com/... বা TikTok / Facebook / Instagram / Google Drive লিঙ্ক"
                     className={`w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border text-xs font-mono text-[#111827] ${
                       videoLinkError ? 'border-rose-500 ring-1 ring-rose-500/30' : 'border-slate-300'
                     }`}
@@ -1251,7 +1350,7 @@ export function CardsAndToolsModule({
                     <p className="mt-1 text-[11px] font-medium text-rose-600">{videoLinkError}</p>
                   ) : (
                     <p className="mt-1 text-[11px] text-[#6B7280]">
-                      কীভাবে ডাউনলোড করতে হবে তা দেখানোর YouTube ভিডিও লিঙ্ক দিন। খালি রাখলে ভিডিও বাটন দেখাবে না।
+                      YouTube, TikTok, Facebook, Instagram, Google Drive বা যেকোনো ভিডিওর http:// বা https:// লিঙ্ক দিন। খালি রাখলে ভিডিও বাটন দেখাবে না।
                     </p>
                   )}
                 </div>
@@ -1284,7 +1383,17 @@ export function CardsAndToolsModule({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">Source Code URL (Optional)</label>
+                    <input
+                      type="text"
+                      value={toolForm.sourceCodeUrl}
+                      onChange={(e) => setToolForm({ ...toolForm, sourceCodeUrl: e.target.value })}
+                      placeholder="https://github.com/..."
+                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-mono text-[#111827]"
+                    />
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#374151] mb-1">Details Link (Optional)</label>
                     <input
@@ -1413,10 +1522,11 @@ export function CardsAndToolsModule({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1">Subtitle *</label>
+                  <label className="block text-xs font-semibold text-[#374151] mb-1">
+                    Subtitle <span className="font-normal text-[#6B7280]">(Optional)</span>
+                  </label>
                   <input
                     type="text"
-                    required
                     value={svcForm.subtitle}
                     onChange={(e) => setSvcForm({ ...svcForm, subtitle: e.target.value })}
                     className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827]"

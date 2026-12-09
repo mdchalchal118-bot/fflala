@@ -18,7 +18,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { SafeImage } from '../../components/SafeImage';
 import { useToast } from '../../components/Toast';
-import { CARD_BANNER_IMAGES } from '../../config/banners';
 import { saveAdminCmsState } from '../../services/cmsService';
 import type {
   GloryPackage,
@@ -168,7 +167,7 @@ export function ServicesPackagesModule({
       buttonText: 'Purchase',
       purchaseLink: '',
       currency: defaultCurrency || 'BDT',
-      imageUrl: isGlory ? CARD_BANNER_IMAGES.gloryBot : CARD_BANNER_IMAGES.diamondTopup,
+      imageUrl: '',
       isEnabled: true,
       inStock: true,
       sortOrder: unifiedList.length + 1,
@@ -195,7 +194,7 @@ export function ServicesPackagesModule({
         buttonText: p.buttonText || 'Purchase',
         purchaseLink: p.purchaseLink || '',
         currency: p.currency || defaultCurrency,
-        imageUrl: p.imageUrl || CARD_BANNER_IMAGES.diamondTopup,
+        imageUrl: p.imageUrl || '',
         isEnabled: p.isEnabled,
         inStock: p.inStock,
         sortOrder: p.sortOrder ?? 1,
@@ -218,7 +217,7 @@ export function ServicesPackagesModule({
         buttonText: g.buttonText || 'Purchase',
         purchaseLink: g.purchaseLink || '',
         currency: g.currency || defaultCurrency,
-        imageUrl: g.imageUrl || CARD_BANNER_IMAGES.gloryBot,
+        imageUrl: g.imageUrl || '',
         isEnabled: g.isEnabled,
         inStock: g.inStock,
         sortOrder: g.sortOrder ?? 1,
@@ -618,14 +617,16 @@ export function ServicesPackagesModule({
                   )}
                 </button>
 
-                <div className="w-20 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
-                  <SafeImage
-                    src={item.imageUrl || CARD_BANNER_IMAGES.diamondTopup}
-                    alt={item.name}
-                    fallbackLabel={item.name}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                {item.imageUrl && (
+                  <div className="w-20 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
+                    <SafeImage
+                      src={item.imageUrl}
+                      alt={item.name}
+                      fallbackLabel={item.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">

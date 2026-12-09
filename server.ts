@@ -477,7 +477,7 @@ async function startServer() {
     const buf = Buffer.from(cleanBase64, 'base64');
     if (buf.length === 0 || buf.length > 18 * 1024 * 1024) {
       res.status(400).json({
-        error: 'Video size exceeds 18 MB local server limit. Connect Google Admin Sync (Firebase Storage) for up to 50 MB or paste a video/YouTube URL.',
+        error: 'Video size exceeds 18 MB local server limit. Sign in with Google Admin (Firebase Storage) for up to 50 MB or paste a video/YouTube URL.',
       });
       return;
     }

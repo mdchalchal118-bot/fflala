@@ -108,14 +108,14 @@ service cloud.firestore {
       data.id is string && data.id == toolId && isValidId(data.id) &&
       data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
       data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 140 && data.slug.matches('^[a-z0-9\\-]+$') &&
-      data.shortDescription is string && data.shortDescription.size() >= 1 && data.shortDescription.size() <= 260 &&
-      data.description is string && data.description.size() >= 1 && data.description.size() <= 8000 &&
+      data.shortDescription is string && data.shortDescription.size() <= 260 &&
+      data.description is string && data.description.size() <= 8000 &&
       (!('features' in data) || (data.features is list && data.features.size() <= 15 && (data.features.size() == 0 || (data.features[0] is string && data.features[0].size() <= 200)))) &&
       (!('installInstructions' in data) || (data.installInstructions is string && data.installInstructions.size() <= 4000)) &&
-      data.categoryId is string && isValidId(data.categoryId) &&
-      data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 60 &&
-      data.version is string && data.version.size() >= 1 && data.version.size() <= 32 &&
-      data.releaseDate is string && data.releaseDate.size() >= 1 && data.releaseDate.size() <= 32 &&
+      data.categoryId is string && (data.categoryId == '' || isValidId(data.categoryId)) &&
+      data.categoryName is string && data.categoryName.size() <= 60 &&
+      data.version is string && data.version.size() <= 32 &&
+      data.releaseDate is string && data.releaseDate.size() <= 32 &&
       (!('fileSize' in data) || (data.fileSize is string && data.fileSize.size() <= 32)) &&
       (!('fileFormat' in data) || (data.fileFormat is string && data.fileFormat.size() <= 24)) &&
       (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 150000)) &&
@@ -265,11 +265,11 @@ service cloud.firestore {
       data.id is string && data.id == serviceId && isValidId(data.id) &&
       data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$') &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-      data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 300 &&
+      data.subtitle is string && data.subtitle.size() <= 300 &&
       data.categoryLabel is string && data.categoryLabel.size() >= 1 && data.categoryLabel.size() <= 60 &&
       (!('fromPriceText' in data) || (data.fromPriceText is string && data.fromPriceText.size() <= 40)) &&
       (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40)) &&
-      data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 150000 &&
+      data.imageUrl is string && data.imageUrl.size() <= 150000 &&
       (!('buttonText' in data) || (data.buttonText is string && data.buttonText.size() <= 40)) &&
       (!('detailsLink' in data) || (data.detailsLink is string && data.detailsLink.size() <= 600)) &&
       data.kind in ['topup', 'glory', 'custom'] &&

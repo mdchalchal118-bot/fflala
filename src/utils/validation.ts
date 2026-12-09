@@ -141,6 +141,20 @@ export function isSafeAppLink(url: string | undefined | null): boolean {
   }
 }
 
+export function openExternalUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!isValidHttpUrl(trimmed)) return false;
+  const anchor = document.createElement('a');
+  anchor.href = trimmed;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  return true;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];

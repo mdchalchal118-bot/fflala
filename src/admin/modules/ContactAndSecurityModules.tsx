@@ -356,7 +356,7 @@ export function SecurityModule({
           </p>
           {isFirebaseAdmin && firebaseEmail && (
             <p className="text-[11px] text-[#0E8A2B] bg-[#12B83B]/10 rounded-xl px-3 py-2 font-medium">
-              Google Admin Sync active ({firebaseEmail})
+              Google Admin active ({firebaseEmail})
             </p>
           )}
         </div>
