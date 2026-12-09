@@ -1,0 +1,452 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized platform administrator record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile without elevated privileges",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Dynamic software/tool marketplace category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "description": { "type": "string", "maxLength": 300 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Tool": {
+      "title": "Tool",
+      "description": "Digital tool or software project listed on FF LALA HUB",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "shortDescription": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "features": { "type": "array" },
+        "installInstructions": { "type": "string", "maxLength": 4000 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "releaseDate": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "fileSize": { "type": "string", "maxLength": 32 },
+        "fileFormat": { "type": "string", "maxLength": 24 },
+        "thumbnailUrl": { "type": "string", "maxLength": 150000 },
+        "screenshots": { "type": "array" },
+        "downloadFileId": { "type": "string", "maxLength": 128 },
+        "downloadUrl": { "type": "string", "maxLength": 1000 },
+        "downloadLink": { "type": "string", "maxLength": 1000 },
+        "videoLink": { "type": "string", "maxLength": 1000 },
+        "sourceCodeUrl": { "type": "string", "maxLength": 600 },
+        "badgeText": { "type": "string", "maxLength": 40 },
+        "buttonText": { "type": "string", "maxLength": 40 },
+        "detailsLink": { "type": "string", "maxLength": 600 },
+        "sortOrder": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PUBLIC", "DRAFT", "PRIVATE"] },
+        "isPublished": { "type": "boolean" },
+        "downloadCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "slug",
+        "shortDescription",
+        "description",
+        "categoryId",
+        "categoryName",
+        "version",
+        "releaseDate",
+        "status",
+        "isPublished",
+        "downloadCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ManagedFile": {
+      "title": "ManagedFile",
+      "description": "Uploaded or linked downloadable asset metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "extension": { "type": "string", "enum": ["zip", "py", "js", "html", "css", "apk", "pdf", "txt", "json"] },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "sizeLabel": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "storageType": { "type": "string", "enum": ["firebase_storage", "inline_text", "external_url"] },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "downloadUrl": { "type": "string", "maxLength": 1000 },
+        "inlineContent": { "type": "string", "maxLength": 150000 },
+        "toolId": { "type": "string", "maxLength": 128 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "fileName",
+        "extension",
+        "mimeType",
+        "sizeBytes",
+        "sizeLabel",
+        "version",
+        "visibility",
+        "storageType",
+        "uploadedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServiceCategory": {
+      "title": "ServiceCategory",
+      "description": "Gaming Store service category card",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subtitle": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fromPriceText": { "type": "string", "maxLength": 40 },
+        "badgeText": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 150000 },
+        "buttonText": { "type": "string", "maxLength": 40 },
+        "detailsLink": { "type": "string", "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["topup", "glory", "custom"] },
+        "accent": { "type": "string", "enum": ["green", "blue"] },
+        "sortOrder": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "inStock": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "subtitle",
+        "categoryLabel",
+        "imageUrl",
+        "kind",
+        "sortOrder",
+        "isPublished",
+        "inStock",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TopupProduct": {
+      "title": "TopupProduct",
+      "description": "Free Fire Top-Up Shop product package",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "productType": { "type": "string", "enum": ["DIAMOND_TOPUP", "WEEKLY_MEMBERSHIP", "MONTHLY_MEMBERSHIP", "CUSTOM"] },
+        "serviceCategoryId": { "type": "string", "maxLength": 80 },
+        "diamondAmount": { "type": "number" },
+        "bonusText": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "price": { "type": "number" },
+        "oldPrice": { "type": "number" },
+        "discountBadge": { "type": "string", "maxLength": 32 },
+        "buttonText": { "type": "string", "maxLength": 40 },
+        "purchaseLink": { "type": "string", "maxLength": 600 },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "isEnabled": { "type": "boolean" },
+        "inStock": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "productType",
+        "description",
+        "price",
+        "currency",
+        "isEnabled",
+        "inStock",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GloryPackage": {
+      "title": "GloryPackage",
+      "description": "Guild Glory Bot Shop service package",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "serviceCategoryId": { "type": "string", "maxLength": 80 },
+        "gloryTarget": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "estimatedTime": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "features": { "type": "array" },
+        "requirements": { "type": "string", "maxLength": 500 },
+        "price": { "type": "number" },
+        "oldPrice": { "type": "number" },
+        "discountBadge": { "type": "string", "maxLength": 32 },
+        "buttonText": { "type": "string", "maxLength": 40 },
+        "purchaseLink": { "type": "string", "maxLength": 600 },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "isEnabled": { "type": "boolean" },
+        "inStock": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "gloryTarget",
+        "estimatedTime",
+        "description",
+        "price",
+        "currency",
+        "isEnabled",
+        "inStock",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BannerSlide": {
+      "title": "BannerSlide",
+      "description": "Promotional image or video banner slide displayed on Home or Services pages",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "image": { "type": "string", "maxLength": 150000 },
+        "videoUrl": { "type": "string", "maxLength": 2000 },
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "buttonText": { "type": "string", "maxLength": 40 },
+        "link": { "type": "string", "maxLength": 600 },
+        "page": { "type": "string", "enum": ["home", "services", "both"] },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "page", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Private customer order record managed by Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "orderType": { "type": "string", "enum": ["FREE_FIRE_TOPUP", "GUILD_GLORY_BOT"] },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gameUidOrGuildId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "guildDetails": { "type": "string", "maxLength": 400 },
+        "contactInfo": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "paymentReference": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "customerNotes": { "type": "string", "maxLength": 500 },
+        "internalNotes": { "type": "string", "maxLength": 1000 },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Payment Review", "Confirmed", "Processing", "Completed", "Cancelled"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderCode",
+        "orderType",
+        "productId",
+        "productName",
+        "amount",
+        "currency",
+        "customerName",
+        "gameUidOrGuildId",
+        "contactInfo",
+        "paymentMethod",
+        "paymentReference",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderTracker": {
+      "title": "OrderTracker",
+      "description": "Public non-PII status tracker keyed by unique orderCode",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderType": { "type": "string", "enum": ["FREE_FIRE_TOPUP", "GUILD_GLORY_BOT"] },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Payment Review", "Confirmed", "Processing", "Completed", "Cancelled"]
+        },
+        "publicNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderCode",
+        "orderId",
+        "orderType",
+        "productName",
+        "amount",
+        "currency",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Dynamic website content, branding, banner layout sizing, live version, and payment configurations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "appVersion": { "type": "number" },
+        "bannerSettings": { "type": "object" },
+        "backgroundMusic": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Visitor contact form message stored for Admin review",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["unread", "read", "replied"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Admin dashboard notification event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "type": { "type": "string", "enum": ["order", "contact", "system"] },
+        "isRead": { "type": "boolean" },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "type", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin accounts"
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Standard user profiles"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Tool categories managed by Admin"
+    },
+    "/tools/{toolId}": {
+      "schema": { "$ref": "#/entities/Tool" },
+      "description": "Digital tools and software projects"
+    },
+    "/files/{fileId}": {
+      "schema": { "$ref": "#/entities/ManagedFile" },
+      "description": "Downloadable file metadata and access control"
+    },
+    "/service_categories/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceCategory" },
+      "description": "Gaming Store service category cards"
+    },
+    "/topup_products/{productId}": {
+      "schema": { "$ref": "#/entities/TopupProduct" },
+      "description": "Free Fire Top-Up Shop catalog"
+    },
+    "/glory_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/GloryPackage" },
+      "description": "Guild Glory Bot Shop packages"
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/BannerSlide" },
+      "description": "Active promotional image and video banner slides"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders containing PII (Admin read/update/delete only)"
+    },
+    "/order_trackers/{orderCode}": {
+      "schema": { "$ref": "#/entities/OrderTracker" },
+      "description": "Non-PII order status lookup keyed by unique orderCode"
+    },
+    "/website_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WebsiteSettings" },
+      "description": "Website content, payment instructions, live version, and platform settings"
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Visitor contact submissions"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Admin dashboard notifications"
+    }
+  }
+}

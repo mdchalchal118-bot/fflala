@@ -1,0 +1,1501 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { deleteObject, getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
+import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase/config';
+import type {
+  AdminNotification,
+  AdminUser,
+  BannerSlideItem,
+  Category,
+  CmsStateSnapshot,
+  ContactMessage,
+  GloryPackage,
+  ManagedFile,
+  Order,
+  OrderStatus,
+  OrderTracker,
+  OrderType,
+  PaymentSettings,
+  ServiceCategoryCard,
+  Tool,
+  TopupProduct,
+  WebsitePublicSettings,
+} from '../types';
+import {
+  formatBytes,
+  generateOrderCode,
+  MAX_INLINE_TEXT_BYTES,
+  sanitizeId,
+  sanitizeString,
+  slugify,
+  TEXT_INLINE_EXTENSIONS,
+  validateUploadFile,
+} from '../utils/validation';
+import {
+  DEFAULT_BACKGROUND_MUSIC,
+  DEFAULT_BANNER_SLIDES,
+  DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_PUBLIC_SETTINGS,
+  DEFAULT_SERVICE_CATEGORIES,
+  DEMO_CATEGORIES,
+  DEMO_FILES,
+  DEMO_GLORY_PACKAGES,
+  DEMO_TOOLS,
+  DEMO_TOPUP_PRODUCTS,
+} from './seedData';
+
+// -----------------------------------------------------------------------------
+// Categories
+// -----------------------------------------------------------------------------
+export async function fetchCategories(): Promise<Category[]> {
+  try {
+    const q = query(collection(db, 'categories'), orderBy('sortOrder', 'asc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as Category);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'categories');
+  }
+}
+
+export async function saveCategory(
+  input: Omit<Category, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const id = sanitizeId(input.id || input.name);
+  const path = `categories/${id}`;
+  try {
+    const payload = {
+      id,
+      name: sanitizeString(input.name, 60),
+      slug: slugify(input.slug || input.name),
+      description: sanitizeString(input.description || '', 300),
+      sortOrder: Number(input.sortOrder) || 0,
+      updatedAt: serverTimestamp(),
+      ...(isNew ? { createdAt: serverTimestamp() } : {}),
+    };
+    if (isNew) {
+      await setDoc(doc(db, 'categories', id), payload);
+    } else {
+      await updateDoc(doc(db, 'categories', id), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCategory(categoryId: string): Promise<void> {
+  const path = `categories/${categoryId}`;
+  try {
+    await deleteDoc(doc(db, 'categories', categoryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Tools
+// -----------------------------------------------------------------------------
+export async function fetchPublicTools(): Promise<Tool[]> {
+  try {
+    const q = query(
+      collection(db, 'tools'),
+      where('status', '==', 'PUBLIC'),
+      where('isPublished', '==', true),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as Tool);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'tools');
+  }
+}
+
+export async function fetchAllToolsAdmin(): Promise<Tool[]> {
+  try {
+    const q = query(collection(db, 'tools'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as Tool);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'tools');
+  }
+}
+
+export async function fetchToolById(toolId: string): Promise<Tool | null> {
+  const path = `tools/${toolId}`;
+  try {
+    const snap = await getDoc(doc(db, 'tools', toolId));
+    return snap.exists() ? (snap.data() as Tool) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveTool(
+  input: Omit<Tool, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const id = sanitizeId(input.id || input.name);
+  const path = `tools/${id}`;
+  try {
+    const baseData: Record<string, unknown> = {
+      id,
+      name: sanitizeString(input.name, 120),
+      slug: slugify(input.slug || input.name),
+      shortDescription: sanitizeString(input.shortDescription, 260),
+      description: sanitizeString(input.description, 8000),
+      features: (input.features || []).map((f) => sanitizeString(f, 200)).filter(Boolean).slice(0, 15),
+      installInstructions: sanitizeString(input.installInstructions || '', 4000),
+      categoryId: sanitizeId(input.categoryId),
+      categoryName: sanitizeString(input.categoryName, 60),
+      version: sanitizeString(input.version, 32),
+      releaseDate: sanitizeString(input.releaseDate, 32),
+      fileSize: sanitizeString(input.fileSize || '', 32),
+      fileFormat: sanitizeString(input.fileFormat || '', 24),
+      thumbnailUrl: sanitizeString(input.thumbnailUrl || '', 150000),
+      screenshots: (input.screenshots || []).map((s) => sanitizeString(s, 600)).filter(Boolean).slice(0, 8),
+      downloadFileId: sanitizeString(input.downloadFileId || '', 128),
+      downloadUrl: sanitizeString(input.downloadUrl || '', 1000),
+      downloadLink: sanitizeString(input.downloadLink || '', 1000),
+      videoLink: sanitizeString(input.videoLink || '', 1000),
+      sourceCodeUrl: sanitizeString(input.sourceCodeUrl || '', 600),
+      badgeText: sanitizeString(input.badgeText || '', 40),
+      buttonText: sanitizeString(input.buttonText || '', 40),
+      detailsLink: sanitizeString(input.detailsLink || '', 600),
+      sortOrder: Number(input.sortOrder) || 0,
+      inStock: input.inStock !== false,
+      status: input.status,
+      isPublished: Boolean(input.isPublished),
+      downloadCount: Math.max(0, Number(input.downloadCount) || 0),
+      updatedAt: serverTimestamp(),
+    };
+    if (isNew) {
+      await setDoc(doc(db, 'tools', id), {
+        ...baseData,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'tools', id), baseData);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTool(toolId: string): Promise<void> {
+  const path = `tools/${toolId}`;
+  try {
+    await deleteDoc(doc(db, 'tools', toolId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function incrementToolDownload(toolId: string): Promise<void> {
+  const path = `tools/${toolId}`;
+  try {
+    await updateDoc(doc(db, 'tools', toolId), {
+      downloadCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking analytics counter if tool is demo preview not yet persisted
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Managed Files (Firebase Storage + Safe Inline Text Fallback for Spark)
+// -----------------------------------------------------------------------------
+export async function fetchPublicFiles(): Promise<ManagedFile[]> {
+  try {
+    const q = query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ManagedFile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'files');
+  }
+}
+
+export async function fetchAllFilesAdmin(): Promise<ManagedFile[]> {
+  try {
+    const q = query(collection(db, 'files'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ManagedFile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'files');
+  }
+}
+
+export async function fetchFileById(fileId: string): Promise<ManagedFile | null> {
+  const path = `files/${fileId}`;
+  try {
+    const snap = await getDoc(doc(db, 'files', fileId));
+    return snap.exists() ? (snap.data() as ManagedFile) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export interface UploadFileResult {
+  fileRecord: ManagedFile;
+  usedInlineFallback: boolean;
+  notice?: string;
+}
+
+export async function uploadManagedFile(params: {
+  file: File;
+  version: string;
+  visibility: 'PUBLIC' | 'PRIVATE';
+  toolId?: string;
+  onProgress?: (pct: number) => void;
+}): Promise<UploadFileResult> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Admin authentication required before uploading files.');
+
+  const check = validateUploadFile(params.file);
+  if (!check.valid || !check.extension) {
+    throw new Error(check.error || 'Invalid file.');
+  }
+
+  const fileId = sanitizeId(`file-${Date.now()}-${params.file.name.replace(/\.[^.]+$/, '')}`);
+  const folder = params.visibility === 'PUBLIC' ? 'public_files' : 'private_files';
+  const storagePath = `${folder}/${fileId}/${sanitizeString(params.file.name, 140)}`;
+
+  try {
+    // Attempt Firebase Storage upload first
+    const storageRef = ref(storage, storagePath);
+    const downloadUrl = await new Promise<string>((resolve, reject) => {
+      const task = uploadBytesResumable(storageRef, params.file, {
+        contentType: params.file.type || 'application/octet-stream',
+      });
+      const timeoutId = window.setTimeout(() => {
+        task.cancel();
+        reject(new Error('STORAGE_UNAVAILABLE_OR_TIMEOUT'));
+      }, 15000);
+
+      task.on(
+        'state_changed',
+        (snapshot) => {
+          if (snapshot.totalBytes > 0 && params.onProgress) {
+            params.onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
+          }
+        },
+        (err) => {
+          window.clearTimeout(timeoutId);
+          reject(err);
+        },
+        async () => {
+          window.clearTimeout(timeoutId);
+          try {
+            const url = await getDownloadURL(task.snapshot.ref);
+            resolve(url);
+          } catch (urlErr) {
+            reject(urlErr);
+          }
+        }
+      );
+    });
+
+    const record: Omit<ManagedFile, 'createdAt' | 'updatedAt'> = {
+      id: fileId,
+      fileName: sanitizeString(params.file.name, 180),
+      extension: check.extension,
+      mimeType: sanitizeString(params.file.type || 'application/octet-stream', 120),
+      sizeBytes: params.file.size,
+      sizeLabel: formatBytes(params.file.size),
+      version: sanitizeString(params.version || '1.0.0', 32),
+      visibility: params.visibility,
+      storageType: 'firebase_storage',
+      storagePath,
+      downloadUrl,
+      toolId: sanitizeString(params.toolId || '', 128),
+      uploadedBy: uid,
+    };
+
+    await setDoc(doc(db, 'files', fileId), {
+      ...record,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return { fileRecord: record as ManagedFile, usedInlineFallback: false };
+  } catch (storageErr) {
+    // Fallback for text/code files <= 120 KB if Firebase Storage bucket requires Blaze/CORS configuration
+    if (TEXT_INLINE_EXTENSIONS.includes(check.extension) && params.file.size <= MAX_INLINE_TEXT_BYTES) {
+      const inlineContent = await params.file.text();
+      const record: Omit<ManagedFile, 'createdAt' | 'updatedAt'> = {
+        id: fileId,
+        fileName: sanitizeString(params.file.name, 180),
+        extension: check.extension,
+        mimeType: sanitizeString(params.file.type || 'text/plain', 120),
+        sizeBytes: params.file.size,
+        sizeLabel: formatBytes(params.file.size),
+        version: sanitizeString(params.version || '1.0.0', 32),
+        visibility: params.visibility,
+        storageType: 'inline_text',
+        inlineContent,
+        toolId: sanitizeString(params.toolId || '', 128),
+        uploadedBy: uid,
+      };
+      try {
+        await setDoc(doc(db, 'files', fileId), {
+          ...record,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          fileRecord: record as ManagedFile,
+          usedInlineFallback: true,
+          notice:
+            'Firebase Storage bucket was unreachable or requires Blaze/CORS setup; saved cleanly as a Firestore-hosted text/code package.',
+        };
+      } catch (fsErr) {
+        handleFirestoreError(fsErr, OperationType.CREATE, `files/${fileId}`);
+      }
+    }
+    throw new Error(
+      `Firebase Storage upload could not complete (${storageErr instanceof Error ? storageErr.message : 'bucket unavailable'}). Ensure Firebase Storage is enabled on your Firebase plan and storage.rules are deployed, or attach a verified external download URL.`
+    );
+  }
+}
+
+export async function saveExternalFileRecord(params: {
+  id?: string;
+  fileName: string;
+  extension: ManagedFile['extension'];
+  sizeLabel: string;
+  version: string;
+  visibility: 'PUBLIC' | 'PRIVATE';
+  downloadUrl: string;
+  toolId?: string;
+}): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Admin authentication required.');
+  const id = sanitizeId(params.id || `file-${Date.now()}-${params.fileName.replace(/\.[^.]+$/, '')}`);
+  const isNew = !params.id;
+  try {
+    const payload = {
+      id,
+      fileName: sanitizeString(params.fileName, 180),
+      extension: params.extension,
+      mimeType: 'application/octet-stream',
+      sizeBytes: 0,
+      sizeLabel: sanitizeString(params.sizeLabel || 'External', 32),
+      version: sanitizeString(params.version || '1.0.0', 32),
+      visibility: params.visibility,
+      storageType: 'external_url' as const,
+      downloadUrl: sanitizeString(params.downloadUrl, 1000),
+      toolId: sanitizeString(params.toolId || '', 128),
+      uploadedBy: uid,
+      updatedAt: serverTimestamp(),
+      ...(isNew ? { createdAt: serverTimestamp() } : {}),
+    };
+    if (isNew) {
+      await setDoc(doc(db, 'files', id), payload);
+    } else {
+      await updateDoc(doc(db, 'files', id), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `files/${id}`);
+  }
+}
+
+export async function updateFileVisibility(
+  fileId: string,
+  visibility: 'PUBLIC' | 'PRIVATE'
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'files', fileId), {
+      visibility,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `files/${fileId}`);
+  }
+}
+
+export async function deleteFileRecord(file: ManagedFile): Promise<void> {
+  try {
+    if (file.storageType === 'firebase_storage' && file.storagePath) {
+      try {
+        await deleteObject(ref(storage, file.storagePath));
+      } catch {
+        // Proceed to delete metadata record if object was already removed
+      }
+    }
+    await deleteDoc(doc(db, 'files', file.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `files/${file.id}`);
+  }
+}
+
+export function triggerFileDownload(file: ManagedFile): void {
+  if (file.visibility !== 'PUBLIC' && !auth.currentUser) {
+    throw new Error('This file is private and cannot be downloaded.');
+  }
+  if (file.storageType === 'inline_text' && typeof file.inlineContent === 'string') {
+    const blob = new Blob([file.inlineContent], { type: file.mimeType || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  if (file.downloadUrl) {
+    const link = document.createElement('a');
+    link.href = file.downloadUrl;
+    link.download = file.fileName;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return;
+  }
+  throw new Error('No downloadable file URL or content attached.');
+}
+
+// -----------------------------------------------------------------------------
+// Free Fire Top-Up Shop
+// -----------------------------------------------------------------------------
+export async function fetchTopupProducts(adminMode = false): Promise<TopupProduct[]> {
+  try {
+    const q = adminMode
+      ? query(collection(db, 'topup_products'), orderBy('sortOrder', 'asc'), limit(100))
+      : query(
+          collection(db, 'topup_products'),
+          where('isEnabled', '==', true),
+          limit(100)
+        );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as TopupProduct)
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'topup_products');
+  }
+}
+
+export async function saveTopupProduct(
+  input: Omit<TopupProduct, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const id = sanitizeId(input.id || input.name);
+  const path = `topup_products/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      name: sanitizeString(input.name, 120),
+      productType: input.productType,
+      serviceCategoryId: sanitizeString(input.serviceCategoryId || 'diamond', 80),
+      diamondAmount: Math.max(0, Number(input.diamondAmount) || 0),
+      bonusText: sanitizeString(input.bonusText || '', 120),
+      description: sanitizeString(input.description, 1000),
+      price: Math.max(0, Number(input.price) || 0),
+      ...(input.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(input.oldPrice) || 0) } : {}),
+      discountBadge: sanitizeString(input.discountBadge || '', 32),
+      buttonText: sanitizeString(input.buttonText || '', 40),
+      purchaseLink: sanitizeString(input.purchaseLink || '', 600),
+      currency: sanitizeString(input.currency || 'BDT', 12),
+      imageUrl: sanitizeString(input.imageUrl || '', 150000),
+      isEnabled: Boolean(input.isEnabled),
+      inStock: Boolean(input.inStock),
+      sortOrder: Number(input.sortOrder) || 0,
+      updatedAt: serverTimestamp(),
+      ...(isNew ? { createdAt: serverTimestamp() } : {}),
+    };
+    if (isNew) {
+      await setDoc(doc(db, 'topup_products', id), payload);
+    } else {
+      await updateDoc(doc(db, 'topup_products', id), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTopupProduct(productId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'topup_products', productId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `topup_products/${productId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Guild Glory Bot Shop (Separate Collection)
+// -----------------------------------------------------------------------------
+export async function fetchGloryPackages(adminMode = false): Promise<GloryPackage[]> {
+  try {
+    const q = adminMode
+      ? query(collection(db, 'glory_packages'), orderBy('sortOrder', 'asc'), limit(100))
+      : query(
+          collection(db, 'glory_packages'),
+          where('isEnabled', '==', true),
+          limit(100)
+        );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as GloryPackage)
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'glory_packages');
+  }
+}
+
+export async function saveGloryPackage(
+  input: Omit<GloryPackage, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const id = sanitizeId(input.id || input.name);
+  const path = `glory_packages/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      name: sanitizeString(input.name, 120),
+      serviceCategoryId: sanitizeString(input.serviceCategoryId || 'glory-bot', 80),
+      gloryTarget: sanitizeString(input.gloryTarget, 80),
+      estimatedTime: sanitizeString(input.estimatedTime, 80),
+      description: sanitizeString(input.description, 1500),
+      features: (input.features || []).map((f) => sanitizeString(f, 180)).filter(Boolean).slice(0, 10),
+      requirements: sanitizeString(input.requirements || '', 500),
+      price: Math.max(0, Number(input.price) || 0),
+      ...(input.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(input.oldPrice) || 0) } : {}),
+      discountBadge: sanitizeString(input.discountBadge || '', 32),
+      buttonText: sanitizeString(input.buttonText || '', 40),
+      purchaseLink: sanitizeString(input.purchaseLink || '', 600),
+      currency: sanitizeString(input.currency || 'BDT', 12),
+      imageUrl: sanitizeString(input.imageUrl || '', 150000),
+      isEnabled: Boolean(input.isEnabled),
+      inStock: Boolean(input.inStock),
+      sortOrder: Number(input.sortOrder) || 0,
+      updatedAt: serverTimestamp(),
+      ...(isNew ? { createdAt: serverTimestamp() } : {}),
+    };
+    if (isNew) {
+      await setDoc(doc(db, 'glory_packages', id), payload);
+    } else {
+      await updateDoc(doc(db, 'glory_packages', id), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGloryPackage(packageId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'glory_packages', packageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `glory_packages/${packageId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Orders & PII-Isolated Public Order Trackers
+// -----------------------------------------------------------------------------
+export async function createOrderAtomic(input: {
+  orderType: OrderType;
+  productId: string;
+  productName: string;
+  amount: number;
+  currency: string;
+  customerName: string;
+  gameUidOrGuildId: string;
+  guildDetails?: string;
+  contactInfo: string;
+  paymentMethod: string;
+  paymentReference: string;
+  customerNotes?: string;
+}): Promise<{ orderId: string; orderCode: string }> {
+  const orderId = sanitizeId(`ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+  const orderCode = generateOrderCode();
+  const notifId = sanitizeId(`notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    batch.set(doc(db, 'orders', orderId), {
+      id: orderId,
+      orderCode,
+      orderType: input.orderType,
+      productId: sanitizeId(input.productId),
+      productName: sanitizeString(input.productName, 160),
+      amount: Math.max(1, Number(input.amount) || 1),
+      currency: sanitizeString(input.currency || 'BDT', 12),
+      customerName: sanitizeString(input.customerName, 120),
+      gameUidOrGuildId: sanitizeString(input.gameUidOrGuildId, 64),
+      guildDetails: sanitizeString(input.guildDetails || '', 400),
+      contactInfo: sanitizeString(input.contactInfo, 160),
+      paymentMethod: sanitizeString(input.paymentMethod, 60),
+      paymentReference: sanitizeString(input.paymentReference, 120),
+      customerNotes: sanitizeString(input.customerNotes || '', 500),
+      internalNotes: '',
+      status: 'Pending' as OrderStatus,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'order_trackers', orderCode), {
+      orderCode,
+      orderId,
+      orderType: input.orderType,
+      productName: sanitizeString(input.productName, 160),
+      amount: Math.max(1, Number(input.amount) || 1),
+      currency: sanitizeString(input.currency || 'BDT', 12),
+      status: 'Pending' as OrderStatus,
+      publicNote: 'Order received. Pending manual payment verification by Admin.',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'notifications', notifId), {
+      id: notifId,
+      title: `New ${input.orderType === 'FREE_FIRE_TOPUP' ? 'Top-Up' : 'Guild Glory'} Order`,
+      message: `${orderCode} · ${sanitizeString(input.productName, 100)} (${input.amount} ${input.currency})`,
+      type: 'order',
+      isRead: false,
+      relatedId: orderId,
+      createdAt: now,
+    });
+
+    await batch.commit();
+    return { orderId, orderCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
+  }
+}
+
+export async function lookupOrderTracker(orderCode: string): Promise<OrderTracker | null> {
+  const cleanCode = orderCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!cleanCode || cleanCode.length < 6) return null;
+  const path = `order_trackers/${cleanCode}`;
+  try {
+    const snap = await getDoc(doc(db, 'order_trackers', cleanCode));
+    return snap.exists() ? (snap.data() as OrderTracker) : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchOrdersAdmin(): Promise<Order[]> {
+  try {
+    const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(150));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as Order);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'orders');
+  }
+}
+
+export async function updateOrderStatusAtomic(params: {
+  orderId: string;
+  orderCode: string;
+  status: OrderStatus;
+  internalNotes?: string;
+  publicNote?: string;
+}): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    batch.update(doc(db, 'orders', params.orderId), {
+      status: params.status,
+      internalNotes: sanitizeString(params.internalNotes || '', 1000),
+      updatedAt: now,
+    });
+
+    const trackerRef = doc(db, 'order_trackers', params.orderCode);
+    const trackerSnap = await getDoc(trackerRef);
+    if (trackerSnap.exists()) {
+      batch.update(trackerRef, {
+        status: params.status,
+        publicNote: sanitizeString(
+          params.publicNote || `Status updated to ${params.status}.`,
+          300
+        ),
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${params.orderId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Website Content & Payment Settings
+// -----------------------------------------------------------------------------
+export async function fetchPublicSettings(): Promise<WebsitePublicSettings> {
+  try {
+    const snap = await getDoc(doc(db, 'website_settings', 'public'));
+    if (!snap.exists()) return DEFAULT_PUBLIC_SETTINGS;
+    const raw = snap.data() as WebsitePublicSettings;
+    const merged: WebsitePublicSettings = {
+      ...DEFAULT_PUBLIC_SETTINGS,
+      ...raw,
+      backgroundMusic: {
+        ...DEFAULT_BACKGROUND_MUSIC,
+        ...(raw.backgroundMusic || {}),
+      },
+    };
+    if (!merged.siteName || merged.siteName.trim().toUpperCase() === 'LALA DIGITAL') {
+      merged.siteName = 'FF LALA HUB';
+    }
+    return merged;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'website_settings/public');
+  }
+}
+
+export async function fetchPaymentSettings(): Promise<PaymentSettings> {
+  try {
+    const snap = await getDoc(doc(db, 'website_settings', 'payments'));
+    if (!snap.exists()) return DEFAULT_PAYMENT_SETTINGS;
+    return { ...DEFAULT_PAYMENT_SETTINGS, ...(snap.data() as PaymentSettings) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'website_settings/payments');
+  }
+}
+
+export async function uploadSiteLogo(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<{ url: string; storagePath: string }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Admin authentication required before uploading a site logo.');
+
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  const allowedExts = ['png', 'svg', 'webp'];
+  const allowedMimes = ['image/png', 'image/svg+xml', 'image/webp'];
+  if (!allowedExts.includes(ext) && !allowedMimes.includes(file.type.toLowerCase())) {
+    throw new Error('Only PNG, SVG, and WebP logo files are supported.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Logo file size must be 5 MB or less.');
+  }
+
+  const contentType =
+    file.type ||
+    (ext === 'svg' ? 'image/svg+xml' : ext === 'webp' ? 'image/webp' : 'image/png');
+  const safeExt = allowedExts.includes(ext) ? ext : 'png';
+  const storagePath = `thumbnails/brand/site-logo-${Date.now()}.${safeExt}`;
+  const storageRef = ref(storage, storagePath);
+
+  const url = await new Promise<string>((resolve, reject) => {
+    const task = uploadBytesResumable(storageRef, file, { contentType });
+    const timeoutId = window.setTimeout(() => {
+      task.cancel();
+      reject(new Error('Upload timed out. Check Firebase Storage configuration.'));
+    }, 15000);
+
+    task.on(
+      'state_changed',
+      (snapshot) => {
+        if (snapshot.totalBytes > 0 && onProgress) {
+          onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
+        }
+      },
+      (err) => {
+        window.clearTimeout(timeoutId);
+        reject(err);
+      },
+      async () => {
+        window.clearTimeout(timeoutId);
+        try {
+          const downloadUrl = await getDownloadURL(task.snapshot.ref);
+          resolve(downloadUrl);
+        } catch (urlErr) {
+          reject(urlErr);
+        }
+      }
+    );
+  });
+
+  return { url, storagePath };
+}
+
+export async function deleteSiteLogoFromStorage(storagePath?: string): Promise<void> {
+  if (!storagePath) return;
+  try {
+    await deleteObject(ref(storage, storagePath));
+  } catch {
+    // Ignore if already deleted from Storage
+  }
+}
+
+export async function saveWebsitePublicSettings(
+  settings: Omit<WebsitePublicSettings, 'id' | 'updatedAt'>
+): Promise<void> {
+  try {
+    const payload = {
+      ...settings,
+      id: 'public' as const,
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'website_settings', 'public'), payload);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('lala-settings-updated', {
+          detail: { ...settings, id: 'public' },
+        })
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'website_settings/public');
+  }
+}
+
+export async function savePaymentSettings(
+  settings: Omit<PaymentSettings, 'id' | 'updatedAt'>
+): Promise<void> {
+  try {
+    await setDoc(doc(db, 'website_settings', 'payments'), {
+      ...settings,
+      id: 'payments',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'website_settings/payments');
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Contact Messages & Notifications
+// -----------------------------------------------------------------------------
+export async function submitContactMessage(input: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+}): Promise<void> {
+  const id = sanitizeId(`msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const notifId = sanitizeId(`notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    batch.set(doc(db, 'contact_messages', id), {
+      id,
+      name: sanitizeString(input.name, 120),
+      email: sanitizeString(input.email, 200),
+      subject: sanitizeString(input.subject, 180),
+      message: sanitizeString(input.message, 3000),
+      status: 'unread',
+      createdAt: now,
+    });
+
+    batch.set(doc(db, 'notifications', notifId), {
+      id: notifId,
+      title: 'New Contact Inquiry',
+      message: `${sanitizeString(input.name, 60)}: ${sanitizeString(input.subject, 100)}`,
+      type: 'contact',
+      isRead: false,
+      relatedId: id,
+      createdAt: now,
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `contact_messages/${id}`);
+  }
+}
+
+export async function fetchContactMessagesAdmin(): Promise<ContactMessage[]> {
+  try {
+    const q = query(collection(db, 'contact_messages'), orderBy('createdAt', 'desc'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ContactMessage);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'contact_messages');
+  }
+}
+
+export async function updateContactMessageStatus(
+  messageId: string,
+  status: ContactMessage['status']
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'contact_messages', messageId), { status });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `contact_messages/${messageId}`);
+  }
+}
+
+export async function deleteContactMessage(messageId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'contact_messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `contact_messages/${messageId}`);
+  }
+}
+
+export async function fetchNotificationsAdmin(): Promise<AdminNotification[]> {
+  try {
+    const q = query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(40));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as AdminNotification);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'notifications');
+  }
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'notifications', notificationId), { isRead: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `notifications/${notificationId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Admin Access Management
+// -----------------------------------------------------------------------------
+export async function fetchAdmins(): Promise<AdminUser[]> {
+  try {
+    const q = query(collection(db, 'admins'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as AdminUser);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admins');
+  }
+}
+
+export async function addAdminUser(input: Omit<AdminUser, 'createdAt'>): Promise<void> {
+  const uid = sanitizeId(input.uid);
+  try {
+    await setDoc(doc(db, 'admins', uid), {
+      uid,
+      email: sanitizeString(input.email, 200),
+      displayName: sanitizeString(input.displayName, 120),
+      role: input.role,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `admins/${uid}`);
+  }
+}
+
+export async function removeAdminUser(uid: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'admins', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `admins/${uid}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Banners & Service Categories
+// -----------------------------------------------------------------------------
+export async function fetchBannersAdmin(): Promise<BannerSlideItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'banners'), orderBy('sortOrder', 'asc'), limit(60)));
+    return snap.docs.map((d) => d.data() as BannerSlideItem);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'banners');
+  }
+}
+
+export async function fetchServiceCategoriesAdmin(): Promise<ServiceCategoryCard[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'service_categories'), orderBy('sortOrder', 'asc'), limit(40))
+    );
+    return snap.docs.map((d) => d.data() as ServiceCategoryCard);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'service_categories');
+  }
+}
+
+export async function fetchFullAdminSnapshotFromFirestore(): Promise<CmsStateSnapshot> {
+  const [
+    settings,
+    paymentSettings,
+    banners,
+    categories,
+    tools,
+    files,
+    serviceCategories,
+    topupProducts,
+    gloryPackages,
+    orders,
+    messages,
+    notifications,
+  ] = await Promise.all([
+    fetchPublicSettings(),
+    fetchPaymentSettings(),
+    fetchBannersAdmin().catch(() => []),
+    fetchCategories().catch(() => []),
+    fetchAllToolsAdmin().catch(() => []),
+    fetchAllFilesAdmin().catch(() => []),
+    fetchServiceCategoriesAdmin().catch(() => []),
+    fetchTopupProducts(true).catch(() => []),
+    fetchGloryPackages(true).catch(() => []),
+    fetchOrdersAdmin().catch(() => []),
+    fetchContactMessagesAdmin().catch(() => []),
+    fetchNotificationsAdmin().catch(() => []),
+  ]);
+
+  return {
+    settings,
+    paymentSettings,
+    banners,
+    categories,
+    tools,
+    files,
+    serviceCategories,
+    topupProducts,
+    gloryPackages,
+    orders,
+    messages,
+    notifications,
+    activityLog: [],
+  };
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+async function syncCollectionToFirestore<T extends { id: string }>(
+  collectionName: string,
+  items: T[],
+  mapPayload: (item: T, existingData?: Record<string, unknown>) => Record<string, unknown>
+): Promise<void> {
+  const existingSnap = await getDocs(collection(db, collectionName));
+  const existingDocs = new Map<string, Record<string, unknown>>();
+  existingSnap.forEach((d) => {
+    existingDocs.set(d.id, d.data() as Record<string, unknown>);
+  });
+
+  const targetIds = new Set<string>();
+  const ops: Array<{ type: 'set'; id: string; data: Record<string, unknown> } | { type: 'delete'; id: string }> = [];
+
+  for (const item of items) {
+    const id = sanitizeId(item.id);
+    if (!id) continue;
+    targetIds.add(id);
+    const prevDoc = existingDocs.get(id);
+    const payload = stripUndefined({
+      ...mapPayload(item, prevDoc),
+      id,
+      createdAt: prevDoc?.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    ops.push({ type: 'set', id, data: payload });
+  }
+
+  for (const existingId of existingDocs.keys()) {
+    if (!targetIds.has(existingId)) {
+      ops.push({ type: 'delete', id: existingId });
+    }
+  }
+
+  for (let i = 0; i < ops.length; i += 380) {
+    const chunk = ops.slice(i, i + 380);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      const docRef = doc(db, collectionName, op.id);
+      if (op.type === 'set') {
+        batch.set(docRef, op.data);
+      } else {
+        batch.delete(docRef);
+      }
+    }
+    await batch.commit();
+  }
+}
+
+export async function saveCmsSnapshotToFirestore(
+  patch: Partial<CmsStateSnapshot>,
+  fallbackSnapshot?: CmsStateSnapshot
+): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Firebase Admin sign-in is required to sync live changes.');
+  }
+
+  const now = serverTimestamp();
+  const publicSettingsRef = doc(db, 'website_settings', 'public');
+  const existingPublicSnap = await getDoc(publicSettingsRef).catch(() => null);
+  const existingPublicData = existingPublicSnap?.exists()
+    ? (existingPublicSnap.data() as Partial<WebsitePublicSettings>)
+    : null;
+  const wasInitialized = Boolean(existingPublicData?.catalogInitialized);
+
+  if (patch.settings) {
+    const cleanSettings = stripUndefined({
+      ...DEFAULT_PUBLIC_SETTINGS,
+      ...(existingPublicData || {}),
+      ...patch.settings,
+      id: 'public',
+      catalogInitialized: true,
+      updatedAt: now,
+    });
+    await setDoc(publicSettingsRef, cleanSettings);
+  } else if (!wasInitialized) {
+    const cleanSettings = stripUndefined({
+      ...DEFAULT_PUBLIC_SETTINGS,
+      ...(fallbackSnapshot?.settings || {}),
+      ...(existingPublicData || {}),
+      id: 'public',
+      catalogInitialized: true,
+      updatedAt: now,
+    });
+    await setDoc(publicSettingsRef, cleanSettings);
+  }
+
+  if (patch.paymentSettings) {
+    await setDoc(
+      doc(db, 'website_settings', 'payments'),
+      stripUndefined({
+        ...DEFAULT_PAYMENT_SETTINGS,
+        ...patch.paymentSettings,
+        id: 'payments',
+        updatedAt: now,
+      })
+    );
+  }
+
+  const mapBanner = (b: BannerSlideItem) => ({
+    mediaType: b.mediaType === 'video' ? 'video' : 'image',
+    image: sanitizeString(b.image || '', 150000),
+    videoUrl: sanitizeString(b.videoUrl || '', 2000),
+    title: sanitizeString(b.title || '', 120),
+    subtitle: sanitizeString(b.subtitle || '', 240),
+    buttonText: sanitizeString(b.buttonText || '', 40),
+    link: sanitizeString(b.link || '', 600),
+    page: b.page || 'both',
+    active: Boolean(b.active),
+    sortOrder: Number(b.sortOrder) || 0,
+  });
+
+  const mapCategory = (c: Category) => ({
+    name: sanitizeString(c.name, 60),
+    slug: slugify(c.slug || c.name),
+    description: sanitizeString(c.description || '', 300),
+    sortOrder: Number(c.sortOrder) || 0,
+  });
+
+  const mapTool = (t: Tool) => ({
+    name: sanitizeString(t.name, 120),
+    slug: slugify(t.slug || t.name),
+    shortDescription: sanitizeString(t.shortDescription, 260),
+    description: sanitizeString(t.description || t.shortDescription, 8000),
+    features: (t.features || []).map((f) => sanitizeString(f, 200)).filter(Boolean).slice(0, 15),
+    installInstructions: sanitizeString(t.installInstructions || '', 4000),
+    categoryId: sanitizeId(t.categoryId || 'cat-automation'),
+    categoryName: sanitizeString(t.categoryName || 'Automation', 60),
+    version: sanitizeString(t.version || '1.0.0', 32),
+    releaseDate: sanitizeString(t.releaseDate || new Date().toISOString().slice(0, 10), 32),
+    fileSize: sanitizeString(t.fileSize || '', 32),
+    fileFormat: sanitizeString(t.fileFormat || '', 24),
+    thumbnailUrl: sanitizeString(t.thumbnailUrl || '', 150000),
+    screenshots: (t.screenshots || []).map((s) => sanitizeString(s, 600)).filter(Boolean).slice(0, 8),
+    downloadFileId: sanitizeString(t.downloadFileId || '', 128),
+    downloadUrl: sanitizeString(t.downloadUrl || '', 1000),
+    downloadLink: sanitizeString(t.downloadLink || '', 1000),
+    videoLink: sanitizeString(t.videoLink || '', 1000),
+    sourceCodeUrl: sanitizeString(t.sourceCodeUrl || '', 600),
+    badgeText: sanitizeString(t.badgeText || '', 40),
+    buttonText: sanitizeString(t.buttonText || '', 40),
+    detailsLink: sanitizeString(t.detailsLink || '', 600),
+    sortOrder: Number(t.sortOrder) || 0,
+    inStock: t.inStock !== false,
+    status: t.status || 'PUBLIC',
+    isPublished: Boolean(t.isPublished),
+    downloadCount: Math.max(0, Number(t.downloadCount) || 0),
+  });
+
+  const mapManagedFile = (f: ManagedFile, existing?: Record<string, unknown>) => ({
+    fileName: sanitizeString(f.fileName, 180),
+    extension: f.extension,
+    mimeType: sanitizeString(f.mimeType || 'application/octet-stream', 120),
+    sizeBytes: Math.max(0, Number(f.sizeBytes) || 0),
+    sizeLabel: sanitizeString(f.sizeLabel || 'File', 32),
+    version: sanitizeString(f.version || '1.0.0', 32),
+    visibility: f.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+    storageType: f.storageType || 'external_url',
+    ...(f.storagePath ? { storagePath: sanitizeString(f.storagePath, 400) } : {}),
+    ...(f.downloadUrl ? { downloadUrl: sanitizeString(f.downloadUrl, 1000) } : {}),
+    ...(typeof f.inlineContent === 'string'
+      ? { inlineContent: sanitizeString(f.inlineContent, 150000) }
+      : {}),
+    ...(f.toolId ? { toolId: sanitizeString(f.toolId, 128) } : {}),
+    uploadedBy:
+      (typeof existing?.uploadedBy === 'string' && existing.uploadedBy) ||
+      f.uploadedBy ||
+      auth.currentUser?.uid ||
+      'admin',
+  });
+
+  const mapServiceCategory = (s: ServiceCategoryCard) => ({
+    slug: slugify(s.slug || s.title),
+    title: sanitizeString(s.title, 120),
+    subtitle: sanitizeString(s.subtitle, 300),
+    categoryLabel: sanitizeString(s.categoryLabel || 'Service', 60),
+    fromPriceText: sanitizeString(s.fromPriceText || '', 40),
+    badgeText: sanitizeString(s.badgeText || '', 40),
+    imageUrl: sanitizeString(s.imageUrl, 150000),
+    buttonText: sanitizeString(s.buttonText || '', 40),
+    detailsLink: sanitizeString(s.detailsLink || '', 600),
+    kind: s.kind || 'custom',
+    accent: s.accent === 'blue' ? 'blue' : 'green',
+    sortOrder: Number(s.sortOrder) || 0,
+    isPublished: Boolean(s.isPublished),
+    inStock: s.inStock !== false,
+  });
+
+  const mapTopupProduct = (p: TopupProduct) => ({
+    name: sanitizeString(p.name, 120),
+    productType: p.productType || 'DIAMOND_TOPUP',
+    serviceCategoryId: sanitizeString(p.serviceCategoryId || 'diamond', 80),
+    diamondAmount: Math.max(0, Number(p.diamondAmount) || 0),
+    bonusText: sanitizeString(p.bonusText || '', 120),
+    description: sanitizeString(p.description, 1000),
+    price: Math.max(0, Number(p.price) || 0),
+    ...(p.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(p.oldPrice) || 0) } : {}),
+    discountBadge: sanitizeString(p.discountBadge || '', 32),
+    buttonText: sanitizeString(p.buttonText || '', 40),
+    purchaseLink: sanitizeString(p.purchaseLink || '', 600),
+    currency: sanitizeString(p.currency || 'BDT', 12),
+    imageUrl: sanitizeString(p.imageUrl || '', 150000),
+    isEnabled: Boolean(p.isEnabled),
+    inStock: Boolean(p.inStock),
+    sortOrder: Number(p.sortOrder) || 0,
+  });
+
+  const mapGloryPackage = (g: GloryPackage) => ({
+    name: sanitizeString(g.name, 120),
+    serviceCategoryId: sanitizeString(g.serviceCategoryId || 'glory-bot', 80),
+    gloryTarget: sanitizeString(g.gloryTarget || '+10,000', 80),
+    estimatedTime: sanitizeString(g.estimatedTime || '12-24 Hours', 80),
+    description: sanitizeString(g.description, 1500),
+    features: (g.features || []).map((f) => sanitizeString(f, 180)).filter(Boolean).slice(0, 10),
+    requirements: sanitizeString(g.requirements || '', 500),
+    price: Math.max(0, Number(g.price) || 0),
+    ...(g.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(g.oldPrice) || 0) } : {}),
+    discountBadge: sanitizeString(g.discountBadge || '', 32),
+    buttonText: sanitizeString(g.buttonText || '', 40),
+    purchaseLink: sanitizeString(g.purchaseLink || '', 600),
+    currency: sanitizeString(g.currency || 'BDT', 12),
+    imageUrl: sanitizeString(g.imageUrl || '', 150000),
+    isEnabled: Boolean(g.isEnabled),
+    inStock: Boolean(g.inStock),
+    sortOrder: Number(g.sortOrder) || 0,
+  });
+
+  // On the very first Firestore write, ensure unpatched collections are seeded if empty
+  // so flipping catalogInitialized=true never hides default sections.
+  if (!wasInitialized) {
+    const seedIfEmpty = async <T extends { id: string }>(
+      colName: string,
+      items: T[],
+      mapper: (item: T, existing?: Record<string, unknown>) => Record<string, unknown>
+    ) => {
+      const snap = await getDocs(query(collection(db, colName), limit(1)));
+      if (snap.empty && items.length > 0) {
+        await syncCollectionToFirestore(colName, items, mapper);
+      }
+    };
+
+    const seedTasks: Array<Promise<void>> = [];
+    if (!Array.isArray(patch.banners)) {
+      seedTasks.push(
+        seedIfEmpty('banners', fallbackSnapshot?.banners || DEFAULT_BANNER_SLIDES, mapBanner)
+      );
+    }
+    if (!Array.isArray(patch.categories)) {
+      seedTasks.push(
+        seedIfEmpty('categories', fallbackSnapshot?.categories || DEMO_CATEGORIES, mapCategory)
+      );
+    }
+    if (!Array.isArray(patch.tools)) {
+      seedTasks.push(seedIfEmpty('tools', fallbackSnapshot?.tools || DEMO_TOOLS, mapTool));
+    }
+    if (!Array.isArray(patch.files)) {
+      seedTasks.push(seedIfEmpty('files', fallbackSnapshot?.files || DEMO_FILES, mapManagedFile));
+    }
+    if (!Array.isArray(patch.serviceCategories)) {
+      seedTasks.push(
+        seedIfEmpty(
+          'service_categories',
+          fallbackSnapshot?.serviceCategories || DEFAULT_SERVICE_CATEGORIES,
+          mapServiceCategory
+        )
+      );
+    }
+    if (!Array.isArray(patch.topupProducts)) {
+      seedTasks.push(
+        seedIfEmpty(
+          'topup_products',
+          fallbackSnapshot?.topupProducts || DEMO_TOPUP_PRODUCTS,
+          mapTopupProduct
+        )
+      );
+    }
+    if (!Array.isArray(patch.gloryPackages)) {
+      seedTasks.push(
+        seedIfEmpty(
+          'glory_packages',
+          fallbackSnapshot?.gloryPackages || DEMO_GLORY_PACKAGES,
+          mapGloryPackage
+        )
+      );
+    }
+    if (seedTasks.length > 0) {
+      await Promise.all(seedTasks);
+    }
+  }
+
+  if (Array.isArray(patch.banners)) {
+    await syncCollectionToFirestore('banners', patch.banners, mapBanner);
+  }
+
+  if (Array.isArray(patch.categories)) {
+    await syncCollectionToFirestore('categories', patch.categories, mapCategory);
+  }
+
+  if (Array.isArray(patch.tools)) {
+    await syncCollectionToFirestore('tools', patch.tools, mapTool);
+  }
+
+  if (Array.isArray(patch.files)) {
+    await syncCollectionToFirestore('files', patch.files, mapManagedFile);
+  }
+
+  if (Array.isArray(patch.serviceCategories)) {
+    await syncCollectionToFirestore(
+      'service_categories',
+      patch.serviceCategories,
+      mapServiceCategory
+    );
+  }
+
+  if (Array.isArray(patch.topupProducts)) {
+    await syncCollectionToFirestore('topup_products', patch.topupProducts, mapTopupProduct);
+  }
+
+  if (Array.isArray(patch.gloryPackages)) {
+    await syncCollectionToFirestore('glory_packages', patch.gloryPackages, mapGloryPackage);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// One-Time Demo Catalog Initialization (Admin Action Only)
+// -----------------------------------------------------------------------------
+export async function initializeDemoCatalogInFirestore(): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Admin sign-in required.');
+
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    for (const cat of DEMO_CATEGORIES) {
+      batch.set(doc(db, 'categories', cat.id), {
+        ...cat,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const file of DEMO_FILES) {
+      batch.set(doc(db, 'files', file.id), {
+        ...file,
+        uploadedBy: uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const tool of DEMO_TOOLS) {
+      batch.set(doc(db, 'tools', tool.id), {
+        ...tool,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const svc of DEFAULT_SERVICE_CATEGORIES) {
+      batch.set(doc(db, 'service_categories', svc.id), {
+        ...svc,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const banner of DEFAULT_BANNER_SLIDES) {
+      batch.set(doc(db, 'banners', banner.id), {
+        ...banner,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const prod of DEMO_TOPUP_PRODUCTS) {
+      batch.set(doc(db, 'topup_products', prod.id), {
+        ...prod,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const pkg of DEMO_GLORY_PACKAGES) {
+      batch.set(doc(db, 'glory_packages', pkg.id), {
+        ...pkg,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    const existingPublic = await getDoc(doc(db, 'website_settings', 'public'));
+    if (!existingPublic.exists()) {
+      batch.set(doc(db, 'website_settings', 'public'), {
+        ...DEFAULT_PUBLIC_SETTINGS,
+        catalogInitialized: true,
+        updatedAt: now,
+      });
+    } else {
+      batch.update(doc(db, 'website_settings', 'public'), {
+        catalogInitialized: true,
+        updatedAt: now,
+      });
+    }
+
+    const existingPayments = await getDoc(doc(db, 'website_settings', 'payments'));
+    if (!existingPayments.exists()) {
+      batch.set(doc(db, 'website_settings', 'payments'), {
+        ...DEFAULT_PAYMENT_SETTINGS,
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'demo_catalog_seed');
+  }
+}

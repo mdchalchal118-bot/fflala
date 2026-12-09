@@ -1,0 +1,6 @@
+{
+  "name": "LALA DIGITAL",
+  "description": "Personal Digital Marketplace, Tools Hub, and Gaming Store for software utilities, Free Fire Top-Ups, and Guild Glory packages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

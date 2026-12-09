@@ -1,0 +1,310 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Centralized Light Theme Variables (Customize colors, fonts & card styles here)
+   ========================================================================== */
+@layer base {
+  :root {
+    --theme-bg: #F3F6FB;
+    --theme-bg-secondary: #FFFFFF;
+    --theme-surface-muted: #ECF1F8;
+    --theme-card-bg: #FFFFFF;
+    --theme-card-border: rgba(15, 23, 42, 0.08);
+    --theme-card-radius: 18px;
+    --theme-button-radius: 12px;
+    --theme-nav-radius: 20px;
+
+    --theme-accent-green: #12B83B;
+    --theme-accent-green-hover: #0E9A31;
+    --theme-accent-blue: #2563EB;
+    --theme-accent-cyan: #0284C7;
+
+    --theme-text-primary: #111827;
+    --theme-text-secondary: #4B5563;
+    --theme-text-muted: #6B7280;
+
+    --theme-font-sans: "Inter", system-ui, -apple-system, sans-serif;
+    --theme-font-display: "Poppins", system-ui, -apple-system, sans-serif;
+    --theme-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--theme-font-sans);
+    background-color: var(--theme-bg);
+    color: var(--theme-text-primary);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--theme-bg);
+    color: var(--theme-text-primary);
+    line-height: 1.6;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--theme-font-display);
+    text-wrap: balance;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--theme-font-mono);
+  }
+}
+
+/* Fixed Light Tinted Canvas Backdrop */
+.theme-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  pointer-events: none;
+  background-color: var(--theme-bg);
+  background-image:
+    radial-gradient(circle at 12% 6%, rgba(18, 184, 59, 0.07) 0%, transparent 42%),
+    radial-gradient(circle at 88% 12%, rgba(37, 99, 235, 0.06) 0%, transparent 44%);
+}
+
+/* Mobile-first 2-column grid */
+.two-col-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ==========================================================================
+   Elevated Light Surface Cards (18px Radius, Layered Shadow & Green Hover Glow)
+   ========================================================================== */
+.cyber-card {
+  position: relative;
+  border-radius: var(--theme-card-radius);
+  background: var(--theme-card-bg);
+  border: 1px solid var(--theme-card-border);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 20px -6px rgba(15, 23, 42, 0.09),
+    0 18px 36px -16px rgba(15, 23, 42, 0.07);
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
+  will-change: transform;
+}
+
+.cyber-card-green,
+.cyber-card-blue,
+.cyber-card-purple,
+.cyber-card-cyan {
+  border-color: var(--theme-card-border);
+}
+
+@media (hover: hover) {
+  .cyber-card:hover {
+    transform: translateY(-4px) scale(1.02);
+    border-color: color-mix(in srgb, var(--theme-accent-green) 45%, transparent);
+    box-shadow:
+      0 14px 32px -6px color-mix(in srgb, var(--theme-accent-green) 25%, transparent),
+      0 8px 20px -6px rgba(15, 23, 42, 0.12);
+  }
+}
+
+.cyber-card:active {
+  transform: translateY(-2px) scale(1.01);
+  border-color: color-mix(in srgb, var(--theme-accent-green) 45%, transparent);
+  box-shadow:
+    0 12px 26px -6px color-mix(in srgb, var(--theme-accent-green) 25%, transparent),
+    0 6px 14px -4px rgba(15, 23, 42, 0.1);
+}
+
+/* ==========================================================================
+   Vibrant Tactile Light-Theme Buttons
+   ========================================================================== */
+.btn-3d {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--theme-button-radius);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.btn-3d:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.btn-3d-green {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--theme-accent-green) 88%, #ffffff) 0%,
+    var(--theme-accent-green) 55%,
+    var(--theme-accent-green-hover) 100%
+  );
+  border: 1px solid var(--theme-accent-green-hover);
+  color: #FFFFFF;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 8px 18px -6px color-mix(in srgb, var(--theme-accent-green) 48%, transparent);
+}
+
+@media (hover: hover) {
+  .btn-3d-green:hover:not(:disabled) {
+    background: linear-gradient(
+      135deg,
+      var(--theme-accent-green) 0%,
+      var(--theme-accent-green-hover) 100%
+    );
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.36),
+      0 12px 24px -6px color-mix(in srgb, var(--theme-accent-green) 56%, transparent);
+  }
+}
+
+.btn-3d-blue,
+.btn-3d-cyan,
+.btn-3d-purple {
+  background: linear-gradient(135deg, #3B82F6 0%, #2563EB 60%, #1D4ED8 100%);
+  border: 1px solid #1D4ED8;
+  color: #FFFFFF;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 8px 18px -6px rgba(37, 99, 235, 0.42);
+}
+
+@media (hover: hover) {
+  .btn-3d-blue:hover:not(:disabled),
+  .btn-3d-cyan:hover:not(:disabled),
+  .btn-3d-purple:hover:not(:disabled) {
+    background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.32),
+      0 12px 24px -6px rgba(37, 99, 235, 0.48);
+  }
+}
+
+.btn-3d-glass {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: var(--theme-text-primary);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08);
+}
+
+@media (hover: hover) {
+  .btn-3d-glass:hover:not(:disabled) {
+    transform: translateY(-1px);
+    background: #F8FAFC;
+    border-color: #94A3B8;
+    box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.14);
+  }
+}
+
+/* Fixed Light Bottom Navigation Bar Surface */
+.bottom-nav-glass {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: var(--theme-nav-radius);
+  box-shadow:
+    0 12px 32px -10px rgba(15, 23, 42, 0.18),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+}
+
+/* Clean Light Theme Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--theme-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+/* Responsive Banner Container (Admin-controlled height on Mobile vs Desktop) */
+.responsive-banner-box {
+  height: var(--banner-h-mobile, 210px);
+}
+
+@media (min-width: 640px) {
+  .responsive-banner-box {
+    height: var(--banner-h-desktop, 340px);
+  }
+}
+
+/* ==========================================================================
+   Premium Tutorial Video Button & Auto-Scroll Marquee
+   ========================================================================== */
+.btn-3d-video {
+  background: linear-gradient(135deg, #FF4D6D 0%, #E11D48 52%, #BE123C 100%);
+  border: 1px solid #BE123C;
+  color: #FFFFFF;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 8px 18px -6px rgba(225, 29, 72, 0.45);
+}
+
+@media (hover: hover) {
+  .btn-3d-video:hover:not(:disabled) {
+    background: linear-gradient(135deg, #FB375B 0%, #D1153F 55%, #9F1239 100%);
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      0 12px 24px -6px rgba(225, 29, 72, 0.56);
+  }
+}
+
+.lala-marquee-mask {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000000 7%,
+    #000000 93%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000000 7%,
+    #000000 93%,
+    transparent 100%
+  );
+}
+
+@keyframes lala-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.lala-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: lala-marquee-scroll var(--marquee-duration, 9s) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lala-marquee-track {
+    animation-duration: 18s;
+  }
+}
+

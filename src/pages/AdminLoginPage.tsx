@@ -1,0 +1,161 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { ArrowLeft, Eye, EyeOff, Lock, LogIn, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+
+export function AdminLoginPage() {
+  const { authReady, isAdmin, loginWithPasscode, signInWithGoogle } = useAuth();
+  const navigate = useNavigate();
+
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [lockedUntil, setLockedUntil] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  useEffect(() => {
+    if (authReady && isAdmin) {
+      navigate('/admin', { replace: true });
+    }
+  }, [authReady, isAdmin, navigate]);
+
+  useEffect(() => {
+    if (lockedUntil <= Date.now()) {
+      setSecondsLeft(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.ceil((lockedUntil - Date.now()) / 1000);
+      if (rem <= 0) {
+        setLockedUntil(0);
+        setSecondsLeft(0);
+        setError('');
+      } else {
+        setSecondsLeft(rem);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 400);
+    return () => window.clearInterval(id);
+  }, [lockedUntil]);
+
+  async function handlePasscodeSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (secondsLeft > 0 || submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await loginWithPasscode(password);
+      if (res.ok) {
+        navigate('/admin', { replace: true });
+        return;
+      }
+      setShakeKey((k) => k + 1);
+      setError(res.error || 'Incorrect password.');
+      if (res.lockedUntil && res.lockedUntil > Date.now()) {
+        setLockedUntil(res.lockedUntil);
+      }
+    } catch {
+      setShakeKey((k) => k + 1);
+      setError('Login request failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center px-4 py-12">
+      <motion.div
+        key={shakeKey}
+        initial={{ opacity: 0, y: 12 }}
+        animate={
+          shakeKey > 0
+            ? { opacity: 1, y: 0, x: [0, -10, 10, -8, 8, -4, 4, 0] }
+            : { opacity: 1, y: 0 }
+        }
+        className="cyber-card cyber-card-green w-full max-w-md p-6 sm:p-8 space-y-6"
+      >
+        <div className="space-y-2">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] hover:text-[#12B83B] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Storefront
+          </Link>
+          <div className="flex items-center gap-2.5 pt-2">
+            <div className="p-2.5 rounded-xl bg-[#12B83B]/10 text-[#12B83B]">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-display text-xl font-bold text-[#111827]">
+                Admin Access
+              </h1>
+              <p className="text-xs text-[#4B5563]">
+                Sign in with administrator password
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+            {secondsLeft > 0 ? `Too many attempts. Locked for ${secondsLeft}s.` : error}
+          </div>
+        )}
+
+        <form onSubmit={handlePasscodeSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#374151] mb-1.5">
+              Admin Password
+            </label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                disabled={secondsLeft > 0 || submitting}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password"
+                className="w-full pl-10 pr-11 py-3 min-h-[46px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827] focus:outline-none focus:border-[#12B83B]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-[#6B7280] hover:text-[#111827]"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={secondsLeft > 0 || submitting || !password}
+            className="btn-3d btn-3d-green w-full min-h-[46px] text-sm font-semibold disabled:opacity-55"
+          >
+            {secondsLeft > 0 ? `Locked (${secondsLeft}s)` : submitting ? 'Signing in...' : 'Open Admin Dashboard'}
+          </button>
+        </form>
+
+        <div className="pt-4 border-t border-slate-200 space-y-2">
+          <p className="text-[11px] text-[#6B7280] text-center">
+            Optional Firebase Cloud Sync Login
+          </p>
+          <button
+            type="button"
+            onClick={() => void signInWithGoogle().catch(() => {})}
+            className="btn-3d btn-3d-glass w-full inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold"
+          >
+            <LogIn className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span>Sign In with Google</span>
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
