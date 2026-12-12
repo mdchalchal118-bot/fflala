@@ -158,42 +158,41 @@ export async function compressAndUploadImage(
 
   onProgress?.(75);
 
-  // 2. Try local Express endpoint when running inside Node server
-  try {
-    const uploaded = await uploadImagePayloadToServer({
-      mimeType: uploadMime,
-      dataBase64: finalDataUrl,
-    });
+  // 2. Portable Firestore-safe fallback: adaptively compress under Firestore's 150k char limit
+  //    so images work across ALL devices and static hosts (Netlify) even if Firebase Storage is unavailable.
+  if (loadedImg && finalDataUrl.length > MAX_FIRESTORE_INLINE_CHARS) {
+    const passes = [
+      { maxW: 960, q: 0.72 },
+      { maxW: 720, q: 0.62 },
+      { maxW: 540, q: 0.52 },
+      { maxW: 420, q: 0.45 },
+    ];
+    for (const pass of passes) {
+      const next = compressRaster(loadedImg, pass.maxW, pass.q);
+      uploadMime = next.mime;
+      finalDataUrl = next.dataUrl;
+      if (finalDataUrl.length <= MAX_FIRESTORE_INLINE_CHARS) break;
+    }
+  }
+
+  if (finalDataUrl.length <= MAX_FIRESTORE_INLINE_CHARS) {
     onProgress?.(100);
     return {
-      url: uploaded.url,
-      sizeBytes: uploaded.sizeBytes,
-      usedLocalDataUrl: false,
+      url: finalDataUrl,
+      sizeBytes: Math.round(finalDataUrl.length * 0.75),
+      usedLocalDataUrl: true,
     };
-  } catch (err) {
-    // 3. Static-host fallback: adaptively compress under Firestore's 150k char limit
-    if (loadedImg && finalDataUrl.length > MAX_FIRESTORE_INLINE_CHARS) {
-      const passes = [
-        { maxW: 960, q: 0.72 },
-        { maxW: 720, q: 0.62 },
-        { maxW: 540, q: 0.52 },
-      ];
-      for (const pass of passes) {
-        const next = compressRaster(loadedImg, pass.maxW, pass.q);
-        uploadMime = next.mime;
-        finalDataUrl = next.dataUrl;
-        if (finalDataUrl.length <= MAX_FIRESTORE_INLINE_CHARS) break;
-      }
-    }
-
-    if (finalDataUrl.length <= MAX_FIRESTORE_INLINE_CHARS) {
-      onProgress?.(100);
-      return {
-        url: finalDataUrl,
-        sizeBytes: Math.round(finalDataUrl.length * 0.75),
-        usedLocalDataUrl: true,
-      };
-    }
-    throw err;
   }
+
+  // 3. Last-resort fallback to local Express endpoint (only works when Node server is running)
+  const uploaded = await uploadImagePayloadToServer({
+    mimeType: uploadMime,
+    dataBase64: finalDataUrl,
+  });
+  onProgress?.(100);
+  return {
+    url: uploaded.url,
+    sizeBytes: uploaded.sizeBytes,
+    usedLocalDataUrl: false,
+  };
 }

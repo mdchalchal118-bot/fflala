@@ -168,10 +168,13 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const checkForDeployedBuildUpdate = useCallback(async () => {
     if (APP_BUILD_ID === 'dev') return;
     const now = Date.now();
-    if (now - lastVersionCheckRef.current < 45000) return;
+    if (now - lastVersionCheckRef.current < 10000) return;
     lastVersionCheckRef.current = now;
     try {
-      const res = await fetch(`/version.json?t=${now}`, { cache: 'no-store' });
+      const res = await fetch(`/version.json?t=${now}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+      });
       if (!res.ok) return;
       const ct = res.headers.get('content-type') || '';
       if (!ct.toLowerCase().includes('application/json')) return;
@@ -197,20 +200,39 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Best-effort cache cleanup
     }
-    window.location.reload();
+    const url = new URL(window.location.href);
+    url.searchParams.set('_r', String(Date.now()));
+    window.location.replace(url.toString());
   }, []);
 
   useEffect(() => {
+    // Ensure no legacy service worker traps visitors on stale cached Netlify bundles
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+    }
+
     void checkForDeployedBuildUpdate();
 
     const onUpdated = () => {
       void refreshCms();
     };
-    const onFocus = () => {
+    const onFocusOrOnline = () => {
       void checkForDeployedBuildUpdate();
+      void refreshCms();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForDeployedBuildUpdate();
+        void refreshCms();
+      }
     };
     window.addEventListener('lala-cms-updated', onUpdated);
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', onFocusOrOnline);
+    window.addEventListener('online', onFocusOrOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const intervalId = window.setInterval(() => {
       void checkForDeployedBuildUpdate();
@@ -218,7 +240,9 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       window.removeEventListener('lala-cms-updated', onUpdated);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.clearInterval(intervalId);
     };
   }, [refreshCms, checkForDeployedBuildUpdate]);

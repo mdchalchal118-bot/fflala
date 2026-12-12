@@ -5,10 +5,12 @@ import path from 'path';
 import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
-  const buildId =
-    process.env.COMMIT_REF?.slice(0, 12) ||
+  const commitPart = process.env.COMMIT_REF?.slice(0, 8) || '';
+  const deployPart =
+    process.env.DEPLOY_ID?.slice(-6) ||
     process.env.BUILD_ID ||
-    `${Date.now().toString(36)}`;
+    Date.now().toString(36);
+  const buildId = commitPart ? `${commitPart}-${deployPart}` : deployPart;
 
   return {
     define: {

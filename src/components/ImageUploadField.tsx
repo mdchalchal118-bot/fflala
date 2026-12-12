@@ -152,9 +152,14 @@ export function ImageUploadField({
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="https://... or /uploads/..."
+            placeholder="https://..."
             className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white border border-slate-300 text-xs font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
           />
+          {value.trim().startsWith('/uploads/') && (
+            <p className="mt-1.5 text-[11px] font-medium text-amber-700">
+              সতর্কতা: এই /uploads/ লিঙ্কটি শুধু AI Studio লোকাল সার্ভারে কাজ করে, Netlify লাইভ সাইটে নয়। লাইভ সাইটে দেখাতে ইমেজটি আবার আপলোড করুন অথবা https:// লিঙ্ক ব্যবহার করুন।
+            </p>
+          )}
         </div>
       </div>
     </div>

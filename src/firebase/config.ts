@@ -14,23 +14,29 @@ declare const __APP_BUILD_ID__: string | undefined;
 export const APP_BUILD_ID: string =
   typeof __APP_BUILD_ID__ !== 'undefined' && __APP_BUILD_ID__ ? __APP_BUILD_ID__ : 'dev';
 
+function readEnv(value: string | undefined): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 // Centralized Firebase Configuration
 // Uses VITE_FIREBASE_* environment variables (e.g. on Netlify/Vercel) with
 // fallback to firebase-applet-config.json for seamless preview and local runs.
 export const FIREBASE_CONFIG = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || appletFallbackConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || appletFallbackConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || appletFallbackConfig.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || appletFallbackConfig.storageBucket,
+  apiKey: readEnv(import.meta.env.VITE_FIREBASE_API_KEY) || appletFallbackConfig.apiKey,
+  authDomain: readEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) || appletFallbackConfig.authDomain,
+  projectId: readEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID) || appletFallbackConfig.projectId,
+  storageBucket:
+    readEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) || appletFallbackConfig.storageBucket,
   messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || appletFallbackConfig.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || appletFallbackConfig.appId,
+    readEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
+    appletFallbackConfig.messagingSenderId,
+  appId: readEnv(import.meta.env.VITE_FIREBASE_APP_ID) || appletFallbackConfig.appId,
   firestoreDatabaseId:
-    import.meta.env.VITE_FIREBASE_DATABASE_ID || appletFallbackConfig.firestoreDatabaseId,
+    readEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) || appletFallbackConfig.firestoreDatabaseId,
 };
 
 export const BOOTSTRAPPED_ADMIN_EMAIL =
-  import.meta.env.VITE_ADMIN_EMAIL || 'mdchalchal118@gmail.com';
+  readEnv(import.meta.env.VITE_ADMIN_EMAIL) || 'mdchalchal118@gmail.com';
 
 const app = initializeApp(FIREBASE_CONFIG);
 
