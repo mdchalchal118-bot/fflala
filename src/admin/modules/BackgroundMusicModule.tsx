@@ -343,9 +343,14 @@ export function BackgroundMusicModule({
                   setAudioUrl(e.target.value);
                   if (!fileName) setFileName('External Audio');
                 }}
-                placeholder="https://example.com/music.mp3 বা /uploads/..."
+                placeholder="https://example.com/music.mp3"
                 className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white border border-slate-300 text-xs font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
               />
+              {audioUrl.trim().startsWith('/uploads/') && (
+                <p className="mt-1.5 text-[11px] text-amber-700">
+                  সতর্কতা: এই অডিও পাথটি পুরনো <span className="font-mono">/uploads/</span> এ আছে যা Netlify লাইভ সাইটে চলবে না। সরাসরি https:// অডিও URL দিন অথবা পুনরায় আপলোড করুন।
+                </p>
+              )}
             </div>
           </div>
         </div>

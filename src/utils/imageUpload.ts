@@ -1,6 +1,5 @@
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { auth, storage } from '../firebase/config';
-import { uploadImagePayloadToServer } from '../services/cmsService';
 
 const ALLOWED_IMAGE_MIMES = new Set([
   'image/png',
@@ -13,6 +12,7 @@ const ALLOWED_IMAGE_MIMES = new Set([
 
 const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB before compression
 const MAX_FIRESTORE_INLINE_CHARS = 140_000; // Strictly under 150,000 char Firestore rule cap
+const FIREBASE_STORAGE_TIMEOUT_MS = 10_000;
 
 export interface CompressedImageResult {
   url: string;
@@ -46,6 +46,22 @@ function dataUrlToBlob(dataUrl: string, mimeType: string): Blob {
     bytes[i] = byteString.charCodeAt(i);
   }
   return new Blob([bytes], { type: mimeType });
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = window.setTimeout(() => reject(new Error(label)), ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(id);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(id);
+        reject(err);
+      }
+    );
+  });
 }
 
 export async function compressAndUploadImage(
@@ -89,7 +105,12 @@ export async function compressAndUploadImage(
   let uploadMime = inferredMime;
   let finalDataUrl = rawDataUrl;
 
-  const compressRaster = (img: HTMLImageElement, maxWidth: number, quality: number) => {
+  const compressRaster = (
+    img: HTMLImageElement,
+    maxWidth: number,
+    quality: number,
+    preferLosslessPng: boolean
+  ) => {
     let targetW = img.naturalWidth || maxWidth;
     let targetH = img.naturalHeight || Math.round(maxWidth * 0.625);
 
@@ -106,7 +127,10 @@ export async function compressAndUploadImage(
     if (!ctx) return { mime: inferredMime, dataUrl: rawDataUrl };
 
     ctx.drawImage(img, 0, 0, targetW, targetH);
-    const outMime = options?.preserveAlphaPng ? 'image/png' : 'image/webp';
+
+    // WebP preserves full alpha transparency AND supports quality compression.
+    // PNG ignores quality compression, so only keep PNG if specifically requested AND small enough.
+    const outMime = preferLosslessPng ? 'image/png' : 'image/webp';
     const encoded = canvas.toDataURL(outMime, quality);
     if (encoded.startsWith(`data:${outMime}`)) {
       return { mime: outMime, dataUrl: encoded };
@@ -115,12 +139,18 @@ export async function compressAndUploadImage(
   };
 
   let loadedImg: HTMLImageElement | null = null;
-  if (inferredMime !== 'image/svg+xml' && inferredMime !== 'image/gif') {
+  try {
     loadedImg = await loadHtmlImage(rawDataUrl);
+  } catch {
+    loadedImg = null;
+  }
+
+  if (loadedImg && inferredMime !== 'image/svg+xml' && inferredMime !== 'image/gif') {
     const initial = compressRaster(
       loadedImg,
       options?.maxWidth ?? 1200,
-      options?.quality ?? 0.84
+      options?.quality ?? 0.84,
+      Boolean(options?.preserveAlphaPng)
     );
     uploadMime = initial.mime;
     finalDataUrl = initial.dataUrl;
@@ -128,7 +158,7 @@ export async function compressAndUploadImage(
 
   onProgress?.(60);
 
-  // 1. Prefer Firebase Storage when Firebase Admin is signed in (works on Netlify & preview)
+  // 1. Try Firebase Storage first when signed in as Google Admin (permanent CDN URL for Netlify & all devices)
   if (auth.currentUser) {
     try {
       const extOut =
@@ -141,10 +171,21 @@ export async function compressAndUploadImage(
           : uploadMime === 'image/gif'
           ? 'gif'
           : 'jpg';
-      const storageRef = ref(storage, `thumbnails/uploads/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${extOut}`);
+      const storageRef = ref(
+        storage,
+        `thumbnails/uploads/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${extOut}`
+      );
       const blob = dataUrlToBlob(finalDataUrl, uploadMime);
-      await uploadBytes(storageRef, blob, { contentType: uploadMime });
-      const url = await getDownloadURL(storageRef);
+      await withTimeout(
+        uploadBytes(storageRef, blob, { contentType: uploadMime }),
+        FIREBASE_STORAGE_TIMEOUT_MS,
+        'Firebase Storage upload timeout'
+      );
+      const url = await withTimeout(
+        getDownloadURL(storageRef),
+        FIREBASE_STORAGE_TIMEOUT_MS,
+        'Firebase Storage URL timeout'
+      );
       onProgress?.(100);
       return {
         url,
@@ -152,25 +193,28 @@ export async function compressAndUploadImage(
         usedLocalDataUrl: false,
       };
     } catch {
-      // Fall through to local Express endpoint or inline compressed fallback
+      // Fall through cleanly to portable Firestore-inline WebP compression below
     }
   }
 
   onProgress?.(75);
 
-  // 2. Portable Firestore-safe fallback: adaptively compress under Firestore's 150k char limit
-  //    so images work across ALL devices and static hosts (Netlify) even if Firebase Storage is unavailable.
-  if (loadedImg && finalDataUrl.length > MAX_FIRESTORE_INLINE_CHARS) {
+  // 2. Portable Firestore-safe compression: compress cleanly under Firestore's 150k char limit
+  //    using lossy WebP (preserves alpha transparency for logos & shrinks size dramatically).
+  //    Stored directly in Firestore so every visitor & Netlify deployment displays the exact image.
+  if (finalDataUrl.length > MAX_FIRESTORE_INLINE_CHARS && loadedImg) {
     const passes = [
-      { maxW: 960, q: 0.72 },
-      { maxW: 720, q: 0.62 },
-      { maxW: 540, q: 0.52 },
-      { maxW: 420, q: 0.45 },
-      { maxW: 320, q: 0.36 },
-      { maxW: 240, q: 0.3 },
+      { maxW: 960, q: 0.78 },
+      { maxW: 720, q: 0.68 },
+      { maxW: 540, q: 0.56 },
+      { maxW: 420, q: 0.46 },
+      { maxW: 320, q: 0.38 },
+      { maxW: 240, q: 0.32 },
+      { maxW: 180, q: 0.26 },
+      { maxW: 140, q: 0.22 },
     ];
     for (const pass of passes) {
-      const next = compressRaster(loadedImg, pass.maxW, pass.q);
+      const next = compressRaster(loadedImg, pass.maxW, pass.q, false);
       uploadMime = next.mime;
       finalDataUrl = next.dataUrl;
       if (finalDataUrl.length <= MAX_FIRESTORE_INLINE_CHARS) break;
@@ -186,15 +230,7 @@ export async function compressAndUploadImage(
     };
   }
 
-  // 3. Last-resort fallback to local Express endpoint (only works when Node server is running)
-  const uploaded = await uploadImagePayloadToServer({
-    mimeType: uploadMime,
-    dataBase64: finalDataUrl,
-  });
-  onProgress?.(100);
-  return {
-    url: uploaded.url,
-    sizeBytes: uploaded.sizeBytes,
-    usedLocalDataUrl: false,
-  };
+  throw new Error(
+    'ছবিটি অনেক বড় হওয়ায় Firebase-এ সেভ করা যায়নি। অনুগ্রহ করে ছোট সাইজের ছবি দিন অথবা সরাসরি https:// ইমেজ লিঙ্ক ব্যবহার করুন।'
+  );
 }

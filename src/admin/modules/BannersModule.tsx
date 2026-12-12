@@ -632,6 +632,12 @@ export function BannersModule({
                       Hidden
                     </span>
                   )}
+                  {(item.image?.trim().startsWith('/uploads/') ||
+                    item.videoUrl?.trim().startsWith('/uploads/')) && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-bold">
+                      Re-upload media for Netlify
+                    </span>
+                  )}
                 </div>
               </div>
 

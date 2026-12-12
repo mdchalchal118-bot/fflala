@@ -1,9 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserPopupRedirectResolver,
   getAuth,
   GoogleAuthProvider,
-  setPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -39,17 +42,29 @@ const app = initializeApp(FIREBASE_CONFIG);
 export const db = FIREBASE_CONFIG.firestoreDatabaseId
   ? getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId)
   : getFirestore(app);
-export const auth = getAuth(app);
+
+function initPersistentAuth(): Auth {
+  if (typeof window === 'undefined') {
+    return getAuth(app);
+  }
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    // Already initialized (e.g. during HMR)
+    return getAuth(app);
+  }
+}
+
+export const auth = initPersistentAuth();
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const persistenceReady: Promise<void> =
-  typeof window !== 'undefined'
-    ? setPersistence(auth, browserLocalPersistence).catch(() => {
-        // Fallback gracefully if third-party storage is restricted
-      })
-    : Promise.resolve();
+  typeof window !== 'undefined' ? auth.authStateReady().catch(() => {}) : Promise.resolve();
 
 export function getAuthErrorCode(err: unknown): string {
   return typeof err === 'object' && err !== null && 'code' in err

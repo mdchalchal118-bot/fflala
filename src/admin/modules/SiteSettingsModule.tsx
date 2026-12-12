@@ -226,6 +226,16 @@ export function SiteSettingsModule({
           </div>
         </div>
 
+        {(form.siteLogoUrl?.trim().startsWith('/uploads/') ||
+          form.faviconUrl?.trim().startsWith('/uploads/')) && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 leading-relaxed">
+            <strong>গুরুত্বপূর্ণ সতর্কতা:</strong> আপনার লোগো অথবা ফ্যাভিকনটি পুরনো লোকাল{' '}
+            <span className="font-mono">/uploads/</span> পাথে সংরক্ষিত আছে—এই কারণে Netlify লাইভ
+            ওয়েবসাইটে ডিফল্ট আইকন দেখাচ্ছে। নিচের <strong>Replace</strong> বাটনে ক্লিক করে ছবিটি
+            আবার আপলোড করুন এবং <strong>Save Site Settings</strong> চাপুন।
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <ImageUploadField
             label="Site Logo Image"

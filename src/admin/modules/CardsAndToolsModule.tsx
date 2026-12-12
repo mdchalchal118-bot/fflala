@@ -797,6 +797,11 @@ export function CardsAndToolsModule({
                             {tool.badgeText}
                           </span>
                         )}
+                        {tool.thumbnailUrl?.trim().startsWith('/uploads/') && (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                            Re-upload image for Netlify
+                          </span>
+                        )}
                       </div>
                       <h3 className="font-display text-sm font-bold text-[#111827] truncate">
                         {tool.name}

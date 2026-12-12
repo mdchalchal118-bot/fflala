@@ -48,8 +48,43 @@ export function formatCmsSaveError(err: unknown): string {
 }
 
 const STATIC_ADMIN_SESSION_KEY = 'lala_hub_static_admin_v1';
+const STATIC_ADMIN_EXP_KEY = 'lala_hub_static_admin_exp_v1';
 const STATIC_PASSCODE_KEY = 'lala_hub_static_pass_v1';
 const STATIC_LOCK_KEY = 'lala_hub_static_lock_v1';
+const STATIC_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function persistStaticAdminSession(active: boolean): void {
+  try {
+    if (active) {
+      sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, 'true');
+      localStorage.setItem(STATIC_ADMIN_EXP_KEY, String(Date.now() + STATIC_SESSION_TTL_MS));
+    } else {
+      sessionStorage.removeItem(STATIC_ADMIN_SESSION_KEY);
+      localStorage.removeItem(STATIC_ADMIN_EXP_KEY);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function readStaticAdminSession(): boolean {
+  try {
+    if (sessionStorage.getItem(STATIC_ADMIN_SESSION_KEY) === 'true') {
+      return true;
+    }
+    const exp = Number(localStorage.getItem(STATIC_ADMIN_EXP_KEY) || '0');
+    if (exp > Date.now()) {
+      sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, 'true');
+      return true;
+    }
+    if (exp > 0) {
+      localStorage.removeItem(STATIC_ADMIN_EXP_KEY);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return false;
+}
 
 let memoryAdminToken: string | null = null;
 
@@ -194,11 +229,7 @@ export async function checkAdminSessionApi(): Promise<boolean> {
   } catch {
     // Fallback to static session check
   }
-  try {
-    return sessionStorage.getItem(STATIC_ADMIN_SESSION_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return readStaticAdminSession();
 }
 
 export async function loginAdminPasscodeApi(password: string): Promise<{
@@ -226,11 +257,7 @@ export async function loginAdminPasscodeApi(password: string): Promise<{
       };
       if (res.ok && body.authenticated) {
         if (body.token) setMemoryAdminToken(body.token);
-        try {
-          sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, 'true');
-        } catch {
-          // ignore
-        }
+        persistStaticAdminSession(true);
         return { ok: true };
       }
       return {
@@ -277,10 +304,10 @@ export async function loginAdminPasscodeApi(password: string): Promise<{
   if (password === expectedPass) {
     try {
       localStorage.removeItem(STATIC_LOCK_KEY);
-      sessionStorage.setItem(STATIC_ADMIN_SESSION_KEY, 'true');
     } catch {
       // ignore
     }
+    persistStaticAdminSession(true);
     return { ok: true };
   }
 
@@ -317,11 +344,7 @@ export async function loginAdminPasscodeApi(password: string): Promise<{
 
 export async function logoutAdminPasscodeApi(): Promise<void> {
   setMemoryAdminToken(null);
-  try {
-    sessionStorage.removeItem(STATIC_ADMIN_SESSION_KEY);
-  } catch {
-    // ignore
-  }
+  persistStaticAdminSession(false);
   try {
     await fetch('/api/admin/logout', {
       method: 'POST',
@@ -535,80 +558,3 @@ export async function markAdminNotificationRead(id: string): Promise<void> {
   }).catch(() => {});
 }
 
-export async function uploadImagePayloadToServer(params: {
-  mimeType: string;
-  dataBase64: string;
-}): Promise<{ url: string; sizeBytes: number }> {
-  const res = await fetch('/api/admin/upload-image', {
-    method: 'POST',
-    credentials: 'include',
-    headers: buildAuthHeaders(),
-    body: JSON.stringify(params),
-  });
-  if (!isJsonResponse(res)) {
-    throw new Error('Local server image endpoint is unavailable on static hosting.');
-  }
-  const body = (await res.json().catch(() => ({}))) as {
-    url?: string;
-    sizeBytes?: number;
-    error?: string;
-  };
-  if (!res.ok || !body.url) {
-    throw new Error(body.error || 'Image upload failed.');
-  }
-  return { url: body.url, sizeBytes: body.sizeBytes || 0 };
-}
-
-export async function uploadVideoPayloadToServer(params: {
-  mimeType: string;
-  dataBase64: string;
-}): Promise<{ url: string; sizeBytes: number }> {
-  const res = await fetch('/api/admin/upload-video', {
-    method: 'POST',
-    credentials: 'include',
-    headers: buildAuthHeaders(),
-    body: JSON.stringify(params),
-  });
-  if (!isJsonResponse(res)) {
-    throw new Error('Local server video endpoint is unavailable on static hosting.');
-  }
-  const body = (await res.json().catch(() => ({}))) as {
-    url?: string;
-    sizeBytes?: number;
-    error?: string;
-  };
-  if (!res.ok || !body.url) {
-    throw new Error(body.error || 'Video upload failed.');
-  }
-  return { url: body.url, sizeBytes: body.sizeBytes || 0 };
-}
-
-export async function uploadAudioPayloadToServer(params: {
-  mimeType: string;
-  fileName?: string;
-  dataBase64: string;
-}): Promise<{ url: string; sizeBytes: number; fileName?: string }> {
-  const res = await fetch('/api/admin/upload-audio', {
-    method: 'POST',
-    credentials: 'include',
-    headers: buildAuthHeaders(),
-    body: JSON.stringify(params),
-  });
-  if (!isJsonResponse(res)) {
-    throw new Error('Local server audio endpoint is unavailable on static hosting.');
-  }
-  const body = (await res.json().catch(() => ({}))) as {
-    url?: string;
-    sizeBytes?: number;
-    fileName?: string;
-    error?: string;
-  };
-  if (!res.ok || !body.url) {
-    throw new Error(body.error || 'Audio upload failed.');
-  }
-  return {
-    url: body.url,
-    sizeBytes: body.sizeBytes || 0,
-    fileName: body.fileName,
-  };
-}

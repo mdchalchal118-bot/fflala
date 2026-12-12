@@ -1,6 +1,5 @@
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { auth, storage } from '../firebase/config';
-import { uploadAudioPayloadToServer } from '../services/cmsService';
 
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/mpeg',
@@ -18,13 +17,12 @@ const ALLOWED_AUDIO_MIMES = new Set([
 ]);
 
 const MAX_FIREBASE_AUDIO_BYTES = 25 * 1024 * 1024;
-const MAX_SERVER_AUDIO_BYTES = 20 * 1024 * 1024;
 
 export interface AudioUploadResult {
   url: string;
   fileName: string;
   sizeBytes: number;
-  storageType: 'firebase_storage' | 'server_upload';
+  storageType: 'firebase_storage';
 }
 
 function inferAudioMime(file: File): string {
@@ -39,15 +37,6 @@ function inferAudioMime(file: File): string {
   if (ext === 'webm') return 'audio/webm';
   if (ext === 'flac') return 'audio/flac';
   return '';
-}
-
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read selected audio file.'));
-    reader.readAsDataURL(file);
-  });
 }
 
 export async function uploadBackgroundAudio(
@@ -68,82 +57,55 @@ export async function uploadBackgroundAudio(
     throw new Error('অডিও ফাইল সর্বোচ্চ ২৫ MB এর মধ্যে হতে হবে।');
   }
 
-  let firebaseStorageError: unknown = null;
-  if (auth.currentUser) {
-    try {
-      const safeName =
-        file.name
-          .replace(/[^a-zA-Z0-9._-]/g, '-')
-          .replace(/-+/g, '-')
-          .slice(-64) || 'music.mp3';
-      const storageRef = ref(storage, `audio/background/${Date.now()}-${safeName}`);
-      const url = await new Promise<string>((resolve, reject) => {
-        const task = uploadBytesResumable(storageRef, file, { contentType: mimeType });
-        task.on(
-          'state_changed',
-          (snapshot) => {
-            if (snapshot.totalBytes > 0) {
-              const pct = Math.min(
-                96,
-                Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
-              );
-              onProgress?.(pct);
-            }
-          },
-          (err) => reject(err),
-          async () => {
-            try {
-              const dl = await getDownloadURL(task.snapshot.ref);
-              resolve(dl);
-            } catch (e) {
-              reject(e);
-            }
-          }
-        );
-      });
-      onProgress?.(100);
-      return {
-        url,
-        fileName: file.name,
-        sizeBytes: file.size,
-        storageType: 'firebase_storage',
-      };
-    } catch (storageErr) {
-      firebaseStorageError = storageErr;
-      if (file.size > MAX_SERVER_AUDIO_BYTES) {
-        throw storageErr instanceof Error
-          ? storageErr
-          : new Error('Firebase Storage upload failed and file exceeds 20 MB server limit.');
-      }
-    }
+  if (!auth.currentUser) {
+    throw new Error(
+      'অডিও Firebase-এ আপলোড করতে প্রথমে Google Admin সাইন-ইন করুন, অথবা সরাসরি https:// অডিও URL ব্যবহার করুন।'
+    );
   }
 
-  if (file.size > MAX_SERVER_AUDIO_BYTES) {
-    throw new Error('অডিও ফাইল সর্বোচ্চ ২০ MB এর মধ্যে হতে হবে।');
-  }
+  const safeName =
+    file.name
+      .replace(/[^a-zA-Z0-9._-]/g, '-')
+      .replace(/-+/g, '-')
+      .slice(-64) || 'music.mp3';
+  const storageRef = ref(storage, `audio/background/${Date.now()}-${safeName}`);
 
-  onProgress?.(25);
-  const dataBase64 = await readAsDataUrl(file);
-  onProgress?.(60);
   try {
-    const uploaded = await uploadAudioPayloadToServer({
-      mimeType,
-      fileName: file.name,
-      dataBase64,
+    const url = await new Promise<string>((resolve, reject) => {
+      const task = uploadBytesResumable(storageRef, file, { contentType: mimeType });
+      task.on(
+        'state_changed',
+        (snapshot) => {
+          if (snapshot.totalBytes > 0) {
+            const pct = Math.min(
+              96,
+              Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
+            );
+            onProgress?.(pct);
+          }
+        },
+        (err) => reject(err),
+        async () => {
+          try {
+            const dl = await getDownloadURL(task.snapshot.ref);
+            resolve(dl);
+          } catch (e) {
+            reject(e);
+          }
+        }
+      );
     });
     onProgress?.(100);
     return {
-      url: uploaded.url,
-      fileName: uploaded.fileName || file.name,
-      sizeBytes: uploaded.sizeBytes || file.size,
-      storageType: 'server_upload',
+      url,
+      fileName: file.name,
+      sizeBytes: file.size,
+      storageType: 'firebase_storage',
     };
-  } catch (serverErr) {
-    if (firebaseStorageError instanceof Error) {
-      throw new Error(
-        `Firebase Storage আপলোড ব্যর্থ হয়েছে: ${firebaseStorageError.message}`
-      );
-    }
-    throw serverErr;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    throw new Error(
+      `Firebase Storage-এ অডিও আপলোড করা যায়নি (${msg || 'Storage error'})। লাইভ Netlify সাইটের জন্য সরাসরি https:// MP3 লিঙ্ক পেস্ট করুন।`
+    );
   }
 }

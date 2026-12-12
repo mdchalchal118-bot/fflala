@@ -178,9 +178,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Resolve any pending OAuth redirect BEFORE settling firebaseReady
       // so mobile/redirect logins never flash unauthenticated or bounce between routes.
+      let handledRedirectUser = false;
       try {
         const redirectResult = await getRedirectResult(auth);
         if (active && redirectResult?.user) {
+          handledRedirectUser = true;
+          setUser(redirectResult.user);
           await checkAdminRole(redirectResult.user);
         }
       } catch (err) {
@@ -190,6 +193,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!active) return;
+
+      // Immediately verify already-persisted user after authStateReady() before registering listener
+      if (!handledRedirectUser && auth.currentUser) {
+        setUser(auth.currentUser);
+        await checkAdminRole(auth.currentUser);
+      }
 
       let initialSnapshotHandled = false;
       unsubscribe = onAuthStateChanged(auth, async (nextUser) => {

@@ -43,11 +43,11 @@ export function ImageUploadField({
       });
       onChange(result.url);
       notify(
-        'Image uploaded',
-        result.usedLocalDataUrl ? 'info' : 'success',
+        'Image ready',
+        'success',
         result.usedLocalDataUrl
-          ? 'Compressed locally (offline fallback).'
-          : 'Compressed and saved for all visitors.'
+          ? 'অপ্টিমাইজড ইমেজ প্রস্তুত — স্থায়ী করতে এখন Save বাটনে ক্লিক করুন।'
+          : 'Uploaded to Firebase Storage for all visitors.'
       );
     } catch (err) {
       notify(
@@ -156,9 +156,9 @@ export function ImageUploadField({
             className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white border border-slate-300 text-xs font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
           />
           {value.trim().startsWith('/uploads/') && (
-            <p className="mt-1.5 text-[11px] font-medium text-amber-700">
-              সতর্কতা: এই /uploads/ লিঙ্কটি শুধু AI Studio লোকাল সার্ভারে কাজ করে, Netlify লাইভ সাইটে নয়। লাইভ সাইটে দেখাতে ইমেজটি আবার আপলোড করুন অথবা https:// লিঙ্ক ব্যবহার করুন।
-            </p>
+            <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-medium text-amber-900 leading-relaxed">
+              সতর্কতা: এই ছবিটি পুরনো <span className="font-mono">/uploads/</span> পাথে সেভ করা আছে, যা Netlify লাইভ সাইটে (fflala-site.netlify.app) দেখা যাবে না। এখনই উপরের <strong>Replace</strong> বাটনে ক্লিক করে ছবিটি পুনরায় আপলোড করুন এবং <strong>Save</strong> দিন।
+            </div>
           )}
         </div>
       </div>

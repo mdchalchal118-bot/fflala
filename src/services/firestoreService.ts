@@ -15,6 +15,10 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type Query,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { auth, db, handleFirestoreError, OperationType, storage } from '../firebase/config';
@@ -69,13 +73,29 @@ export async function verifyFirebaseLiveConnection(): Promise<{
   }
 }
 
+async function getDocLive<T>(docRef: DocumentReference<T>): Promise<DocumentSnapshot<T>> {
+  try {
+    return await getDocFromServer(docRef);
+  } catch {
+    return await getDoc(docRef);
+  }
+}
+
+async function getDocsLive<T>(q: Query<T>): Promise<QuerySnapshot<T>> {
+  try {
+    return await getDocsFromServer(q);
+  } catch {
+    return await getDocs(q);
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Categories
 // -----------------------------------------------------------------------------
 export async function fetchCategories(): Promise<Category[]> {
   try {
     const q = query(collection(db, 'categories'), orderBy('sortOrder', 'asc'), limit(50));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as Category);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'categories');
@@ -128,7 +148,7 @@ export async function fetchPublicTools(): Promise<Tool[]> {
       where('isPublished', '==', true),
       limit(60)
     );
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as Tool);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'tools');
@@ -138,7 +158,7 @@ export async function fetchPublicTools(): Promise<Tool[]> {
 export async function fetchAllToolsAdmin(): Promise<Tool[]> {
   try {
     const q = query(collection(db, 'tools'), limit(100));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as Tool);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'tools');
@@ -148,7 +168,7 @@ export async function fetchAllToolsAdmin(): Promise<Tool[]> {
 export async function fetchToolById(toolId: string): Promise<Tool | null> {
   const path = `tools/${toolId}`;
   try {
-    const snap = await getDoc(doc(db, 'tools', toolId));
+    const snap = await getDocLive(doc(db, 'tools', toolId));
     return snap.exists() ? (snap.data() as Tool) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -233,7 +253,7 @@ export async function incrementToolDownload(toolId: string): Promise<void> {
 export async function fetchPublicFiles(): Promise<ManagedFile[]> {
   try {
     const q = query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as ManagedFile);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'files');
@@ -243,7 +263,7 @@ export async function fetchPublicFiles(): Promise<ManagedFile[]> {
 export async function fetchAllFilesAdmin(): Promise<ManagedFile[]> {
   try {
     const q = query(collection(db, 'files'), limit(100));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as ManagedFile);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'files');
@@ -253,7 +273,7 @@ export async function fetchAllFilesAdmin(): Promise<ManagedFile[]> {
 export async function fetchFileById(fileId: string): Promise<ManagedFile | null> {
   const path = `files/${fileId}`;
   try {
-    const snap = await getDoc(doc(db, 'files', fileId));
+    const snap = await getDocLive(doc(db, 'files', fileId));
     return snap.exists() ? (snap.data() as ManagedFile) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -495,7 +515,7 @@ export async function fetchTopupProducts(adminMode = false): Promise<TopupProduc
           where('isEnabled', '==', true),
           limit(100)
         );
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs
       .map((d) => d.data() as TopupProduct)
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
@@ -562,7 +582,7 @@ export async function fetchGloryPackages(adminMode = false): Promise<GloryPackag
           where('isEnabled', '==', true),
           limit(100)
         );
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs
       .map((d) => d.data() as GloryPackage)
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
@@ -699,7 +719,7 @@ export async function lookupOrderTracker(orderCode: string): Promise<OrderTracke
   if (!cleanCode || cleanCode.length < 6) return null;
   const path = `order_trackers/${cleanCode}`;
   try {
-    const snap = await getDoc(doc(db, 'order_trackers', cleanCode));
+    const snap = await getDocLive(doc(db, 'order_trackers', cleanCode));
     return snap.exists() ? (snap.data() as OrderTracker) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -709,7 +729,7 @@ export async function lookupOrderTracker(orderCode: string): Promise<OrderTracke
 export async function fetchOrdersAdmin(): Promise<Order[]> {
   try {
     const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(150));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as Order);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'orders');
@@ -759,7 +779,7 @@ export async function updateOrderStatusAtomic(params: {
 // -----------------------------------------------------------------------------
 export async function fetchPublicSettings(): Promise<WebsitePublicSettings> {
   try {
-    const snap = await getDoc(doc(db, 'website_settings', 'public'));
+    const snap = await getDocLive(doc(db, 'website_settings', 'public'));
     if (!snap.exists()) return DEFAULT_PUBLIC_SETTINGS;
     const raw = snap.data() as WebsitePublicSettings;
     const merged: WebsitePublicSettings = {
@@ -781,7 +801,7 @@ export async function fetchPublicSettings(): Promise<WebsitePublicSettings> {
 
 export async function fetchPaymentSettings(): Promise<PaymentSettings> {
   try {
-    const snap = await getDoc(doc(db, 'website_settings', 'payments'));
+    const snap = await getDocLive(doc(db, 'website_settings', 'payments'));
     if (!snap.exists()) return DEFAULT_PAYMENT_SETTINGS;
     return { ...DEFAULT_PAYMENT_SETTINGS, ...(snap.data() as PaymentSettings) };
   } catch (error) {
@@ -935,7 +955,7 @@ export async function submitContactMessage(input: {
 export async function fetchContactMessagesAdmin(): Promise<ContactMessage[]> {
   try {
     const q = query(collection(db, 'contact_messages'), orderBy('createdAt', 'desc'), limit(100));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as ContactMessage);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'contact_messages');
@@ -964,7 +984,7 @@ export async function deleteContactMessage(messageId: string): Promise<void> {
 export async function fetchNotificationsAdmin(): Promise<AdminNotification[]> {
   try {
     const q = query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(40));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as AdminNotification);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'notifications');
@@ -985,7 +1005,7 @@ export async function markNotificationRead(notificationId: string): Promise<void
 export async function fetchAdmins(): Promise<AdminUser[]> {
   try {
     const q = query(collection(db, 'admins'), limit(50));
-    const snap = await getDocs(q);
+    const snap = await getDocsLive(q);
     return snap.docs.map((d) => d.data() as AdminUser);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'admins');
@@ -1020,7 +1040,7 @@ export async function removeAdminUser(uid: string): Promise<void> {
 // -----------------------------------------------------------------------------
 export async function fetchBannersAdmin(): Promise<BannerSlideItem[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'banners'), orderBy('sortOrder', 'asc'), limit(60)));
+    const snap = await getDocsLive(query(collection(db, 'banners'), orderBy('sortOrder', 'asc'), limit(60)));
     return snap.docs.map((d) => d.data() as BannerSlideItem);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'banners');
@@ -1029,7 +1049,7 @@ export async function fetchBannersAdmin(): Promise<BannerSlideItem[]> {
 
 export async function fetchServiceCategoriesAdmin(): Promise<ServiceCategoryCard[]> {
   try {
-    const snap = await getDocs(
+    const snap = await getDocsLive(
       query(collection(db, 'service_categories'), orderBy('sortOrder', 'asc'), limit(40))
     );
     return snap.docs.map((d) => d.data() as ServiceCategoryCard);
@@ -1278,7 +1298,7 @@ export async function saveCmsSnapshotToFirestore(
 
   const now = serverTimestamp();
   const publicSettingsRef = doc(db, 'website_settings', 'public');
-  const existingPublicSnap = await getDoc(publicSettingsRef).catch(() => null);
+  const existingPublicSnap = await getDocLive(publicSettingsRef).catch(() => null);
   const existingPublicData = existingPublicSnap?.exists()
     ? (existingPublicSnap.data() as Partial<WebsitePublicSettings>)
     : null;
