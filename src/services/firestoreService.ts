@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   orderBy,
@@ -1054,16 +1055,16 @@ export async function fetchFullAdminSnapshotFromFirestore(): Promise<CmsStateSna
   ] = await Promise.all([
     fetchPublicSettings(),
     fetchPaymentSettings(),
-    fetchBannersAdmin().catch(() => []),
-    fetchCategories().catch(() => []),
-    fetchAllToolsAdmin().catch(() => []),
-    fetchAllFilesAdmin().catch(() => []),
-    fetchServiceCategoriesAdmin().catch(() => []),
-    fetchTopupProducts(true).catch(() => []),
-    fetchGloryPackages(true).catch(() => []),
-    fetchOrdersAdmin().catch(() => []),
-    fetchContactMessagesAdmin().catch(() => []),
-    fetchNotificationsAdmin().catch(() => []),
+    fetchBannersAdmin(),
+    fetchCategories(),
+    fetchAllToolsAdmin(),
+    fetchAllFilesAdmin(),
+    fetchServiceCategoriesAdmin(),
+    fetchTopupProducts(true),
+    fetchGloryPackages(true),
+    fetchOrdersAdmin(),
+    fetchContactMessagesAdmin(),
+    fetchNotificationsAdmin(),
   ]);
 
   return {
@@ -1095,11 +1096,11 @@ export async function fetchPublicSnapshotFromFirestore(): Promise<CmsStateSnapsh
     topupsSnap,
     glorySnap,
   ] = await Promise.all([
-    getDoc(doc(db, 'website_settings', 'public')),
-    getDoc(doc(db, 'website_settings', 'payments')),
-    getDocs(query(collection(db, 'banners'), where('active', '==', true), limit(50))),
-    getDocs(query(collection(db, 'categories'), limit(50))),
-    getDocs(
+    getDocFromServer(doc(db, 'website_settings', 'public')),
+    getDocFromServer(doc(db, 'website_settings', 'payments')),
+    getDocsFromServer(query(collection(db, 'banners'), where('active', '==', true), limit(50))),
+    getDocsFromServer(query(collection(db, 'categories'), limit(50))),
+    getDocsFromServer(
       query(
         collection(db, 'tools'),
         where('status', '==', 'PUBLIC'),
@@ -1107,10 +1108,10 @@ export async function fetchPublicSnapshotFromFirestore(): Promise<CmsStateSnapsh
         limit(60)
       )
     ),
-    getDocs(query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100))),
-    getDocs(query(collection(db, 'service_categories'), where('isPublished', '==', true), limit(40))),
-    getDocs(query(collection(db, 'topup_products'), where('isEnabled', '==', true), limit(100))),
-    getDocs(query(collection(db, 'glory_packages'), where('isEnabled', '==', true), limit(100))),
+    getDocsFromServer(query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100))),
+    getDocsFromServer(query(collection(db, 'service_categories'), where('isPublished', '==', true), limit(40))),
+    getDocsFromServer(query(collection(db, 'topup_products'), where('isEnabled', '==', true), limit(100))),
+    getDocsFromServer(query(collection(db, 'glory_packages'), where('isEnabled', '==', true), limit(100))),
   ]);
 
   const rawSettings = settingsSnap.exists()
@@ -1211,7 +1212,7 @@ async function syncCollectionToFirestore<T extends { id: string }>(
   mapPayload: (item: T, existingData?: Record<string, unknown>) => Record<string, unknown>
 ): Promise<void> {
   try {
-    const existingSnap = await getDocs(collection(db, collectionName));
+    const existingSnap = await getDocsFromServer(collection(db, collectionName));
     const existingDocs = new Map<string, Record<string, unknown>>();
     existingSnap.forEach((d) => {
       existingDocs.set(d.id, d.data() as Record<string, unknown>);

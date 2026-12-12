@@ -15,7 +15,7 @@ export function SecretAdminModal({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const { isAdmin, loginWithPasscode, signInWithGoogle, authError, clearAuthError } = useAuth();
+  const { authReady, adminChecking, isAdmin, loginWithPasscode, signInWithGoogle, authError, clearAuthError } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [password, setPassword] = useState('');
@@ -36,17 +36,19 @@ export function SecretAdminModal({
 
   useEffect(() => {
     if (!open) return;
-    if (isAdmin) {
-      onClose();
-      navigate('/admin');
-      return;
-    }
     setPassword('');
     setError('');
     clearAuthError();
     const t = window.setTimeout(() => inputRef.current?.focus(), 80);
     return () => window.clearTimeout(t);
-  }, [open, isAdmin, navigate, onClose, clearAuthError]);
+  }, [open, clearAuthError]);
+
+  useEffect(() => {
+    if (open && authReady && !adminChecking && isAdmin) {
+      onClose();
+      navigate('/admin');
+    }
+  }, [open, authReady, adminChecking, isAdmin, navigate, onClose]);
 
   useEffect(() => {
     if (lockedUntil <= Date.now()) {

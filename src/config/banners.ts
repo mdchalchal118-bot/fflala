@@ -1,8 +1,6 @@
 /**
- * ============================================================================
- * BANNERS & CARD IMAGE CONFIGURATION
- * Card and banner images come strictly from Firebase Firestore data.
- * ============================================================================
+ * Banner & Card Media Helpers
+ * All banners and card images are loaded strictly from Firebase Firestore.
  */
 
 export interface BannerSlide {
@@ -15,22 +13,6 @@ export interface BannerSlide {
   buttonText?: string;
 }
 
-export const CARD_BANNER_IMAGES = {
-  hero: '',
-  diamondTopup: '',
-  levelUpPass: '',
-  gloryBot: '',
-  automationTool: '',
-  securityTool: '',
-  webKitTool: '',
-  gamingTool: '',
-  avatar: '',
-  byId: {} as Record<string, string>,
-};
-
-export function resolveCardBanner(itemId: string, storedUrl?: string, fallbackUrl?: string): string {
-  return CARD_BANNER_IMAGES.byId[itemId] || storedUrl || fallbackUrl || '';
+export function resolveCardBanner(_itemId: string, storedUrl?: string, fallbackUrl?: string): string {
+  return storedUrl || fallbackUrl || '';
 }
-
-export const BANNERS: BannerSlide[] = [];
-export const SERVICES_BANNERS: BannerSlide[] = [];

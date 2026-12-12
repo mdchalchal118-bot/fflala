@@ -46,20 +46,32 @@ function RouteFallback() {
 }
 
 function PublicShell({ children }: { children: React.ReactNode }) {
-  const { cms } = useCmsState();
+  const { cms, loading } = useCmsState();
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center px-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-7 h-7 rounded-full border-2 border-[#12B83B] border-t-transparent animate-spin" />
+          <p className="text-xs font-medium text-[#6B7280]">Loading...</p>
+        </div>
+      </div>
+    );
+  }
   return <PublicLayout settings={cms.settings}>{children}</PublicLayout>;
 }
 
 function ThemeAndMetaSync() {
-  const { cms } = useCmsState();
+  const { cms, loading } = useCmsState();
   const { settings } = cms;
 
   useEffect(() => {
+    if (loading) return;
     applyDynamicAccentTheme(settings.primaryAccentColor);
     const iconUrl = settings.faviconUrl || settings.siteLogoUrl;
     const title = settings.pageTitle || settings.siteName;
     void applyDynamicFavicon(iconUrl, title);
   }, [
+    loading,
     settings.primaryAccentColor,
     settings.faviconUrl,
     settings.siteLogoUrl,
@@ -72,8 +84,8 @@ function ThemeAndMetaSync() {
 
 function VisitorMusicGate() {
   const location = useLocation();
-  const { cms } = useCmsState();
-  if (location.pathname.startsWith('/admin')) {
+  const { cms, loading } = useCmsState();
+  if (loading || location.pathname.startsWith('/admin')) {
     return null;
   }
   return <BackgroundMusicPlayer config={cms.settings.backgroundMusic} />;

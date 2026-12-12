@@ -7,7 +7,6 @@ import {
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import appletFallbackConfig from '../../firebase-applet-config.json';
 
 declare const __APP_BUILD_ID__: string | undefined;
 
@@ -18,21 +17,33 @@ function readEnv(value: string | undefined): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-// Centralized Firebase Configuration
-// Uses VITE_FIREBASE_* environment variables (e.g. on Netlify/Vercel) with
-// fallback to firebase-applet-config.json for seamless preview and local runs.
+// Permanent Firebase Configuration embedded directly in code
+// Optional VITE_FIREBASE_* env vars can override if explicitly set.
+const EMBEDDED_FIREBASE_CONFIG = {
+  projectId: 'herculian-cogency-qct7q',
+  appId: '1:176193859503:web:1f38c17ba8b2fb60a3c95a',
+  apiKey: 'AIzaSyC7RBCo_Nn9ntvnPf7ayWgenZGbIF7XugM',
+  authDomain: 'herculian-cogency-qct7q.firebaseapp.com',
+  firestoreDatabaseId: 'ai-studio-39bfb9da-04f1-4547-a400-5189e1e38872',
+  storageBucket: 'herculian-cogency-qct7q.firebasestorage.app',
+  messagingSenderId: '176193859503',
+};
+
 export const FIREBASE_CONFIG = {
-  apiKey: readEnv(import.meta.env.VITE_FIREBASE_API_KEY) || appletFallbackConfig.apiKey,
-  authDomain: readEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) || appletFallbackConfig.authDomain,
-  projectId: readEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID) || appletFallbackConfig.projectId,
+  apiKey: readEnv(import.meta.env.VITE_FIREBASE_API_KEY) || EMBEDDED_FIREBASE_CONFIG.apiKey,
+  authDomain:
+    readEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) || EMBEDDED_FIREBASE_CONFIG.authDomain,
+  projectId: readEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID) || EMBEDDED_FIREBASE_CONFIG.projectId,
   storageBucket:
-    readEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) || appletFallbackConfig.storageBucket,
+    readEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) ||
+    EMBEDDED_FIREBASE_CONFIG.storageBucket,
   messagingSenderId:
     readEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
-    appletFallbackConfig.messagingSenderId,
-  appId: readEnv(import.meta.env.VITE_FIREBASE_APP_ID) || appletFallbackConfig.appId,
+    EMBEDDED_FIREBASE_CONFIG.messagingSenderId,
+  appId: readEnv(import.meta.env.VITE_FIREBASE_APP_ID) || EMBEDDED_FIREBASE_CONFIG.appId,
   firestoreDatabaseId:
-    readEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) || appletFallbackConfig.firestoreDatabaseId,
+    readEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) ||
+    EMBEDDED_FIREBASE_CONFIG.firestoreDatabaseId,
 };
 
 export const BOOTSTRAPPED_ADMIN_EMAIL =
@@ -48,25 +59,35 @@ export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-if (typeof window !== 'undefined') {
-  void setPersistence(auth, browserLocalPersistence).catch(() => {
-    // Fallback gracefully if third-party storage is restricted
-  });
+export const persistenceReady: Promise<void> =
+  typeof window !== 'undefined'
+    ? setPersistence(auth, browserLocalPersistence).catch(() => {
+        // Fallback gracefully if third-party storage is restricted
+      })
+    : Promise.resolve();
+
+export function getAuthErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code || '')
+    : '';
 }
 
 export function formatGoogleAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code || '')
-      : '';
+  const code = getAuthErrorCode(err);
   const msg = err instanceof Error ? err.message : String(err || '');
-  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'fflala-site.netlify.app';
 
   if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
-    return `এই ডোমেইন (${host}) Firebase-এ অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains-এ "${host}" যোগ করুন।`;
+    return `এই ডোমেইন (${host}) Firebase Authorized Domains-এ যুক্ত নেই। Firebase Console → Authentication → Settings → Authorized domains-এ "${host}" যোগ করুন।`;
   }
   if (code === 'auth/popup-closed-by-user') {
     return 'Google সাইন-ইন পপআপ বন্ধ করা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'ব্রাউজার পপআপ ব্লক করেছে। রিডাইরেক্ট সাইন-ইন বা পপআপ অনুমোদন দিয়ে আবার চেষ্টা করুন।';
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return 'আগের সাইন-ইন অনুরোধ বাতিল হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
   }
   if (code === 'auth/network-request-failed') {
     return 'নেটওয়ার্ক সমস্যা হচ্ছে। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';

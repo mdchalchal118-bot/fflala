@@ -77,10 +77,6 @@ export function AdminDashboardPage() {
       setIsFallback(!isFirebaseAdmin);
       await refreshCms();
     } catch (err) {
-      if (err instanceof Error && err.message === 'UNAUTHORIZED') {
-        navigate('/admin/login', { replace: true });
-        return;
-      }
       notify(
         'Error loading dashboard data',
         'error',
@@ -89,18 +85,19 @@ export function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [isFirebaseAdmin, navigate, notify, refreshCms]);
+  }, [isFirebaseAdmin, notify, refreshCms]);
 
   useEffect(() => {
-    if (authReady && isAdmin) {
+    if (authReady && !adminChecking && isAdmin) {
       void loadAll();
     }
-  }, [authReady, isAdmin, loadAll]);
+  }, [authReady, adminChecking, isAdmin, loadAll]);
 
   if (!authReady || adminChecking) {
     return (
-      <div className="min-h-screen bg-[#F3F6FB] text-[#4B5563] flex items-center justify-center text-sm">
-        Verifying admin session...
+      <div className="min-h-screen bg-[#F3F6FB] text-[#4B5563] flex items-center justify-center gap-2.5 text-sm">
+        <div className="w-5 h-5 rounded-full border-2 border-[#12B83B] border-t-transparent animate-spin" />
+        <span>Verifying admin session...</span>
       </div>
     );
   }

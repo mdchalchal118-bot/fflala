@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   getRedirectResult,
   onAuthStateChanged,
@@ -13,7 +13,9 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   formatGoogleAuthError,
+  getAuthErrorCode,
   googleProvider,
+  persistenceReady,
 } from '../firebase/config';
 import {
   checkAdminSessionApi,
@@ -48,7 +50,6 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const REDIRECT_FALLBACK_CODES = new Set([
   'auth/popup-blocked',
-  'auth/cancelled-popup-request',
   'auth/operation-not-supported-in-this-environment',
 ]);
 
@@ -58,25 +59,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isFirebaseAdmin, setIsFirebaseAdmin] = useState(false);
   const [isPasscodeAdmin, setIsPasscodeAdmin] = useState(false);
-  const [adminChecking, setAdminChecking] = useState(false);
+  const [adminChecking, setAdminChecking] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const roleCheckSeqRef = useRef(0);
+  const googleSignInBusyRef = useRef(false);
+  const suppressNextClearErrorRef = useRef(false);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
-  const checkAdminRole = useCallback(async (currentUser: User | null) => {
-    if (!currentUser || !currentUser.emailVerified) {
+  const checkAdminRole = useCallback(async (currentUser: User | null): Promise<boolean> => {
+    const seq = ++roleCheckSeqRef.current;
+
+    if (!currentUser) {
       setIsFirebaseAdmin(false);
-      return;
+      setAdminChecking(false);
+      return false;
     }
 
     setAdminChecking(true);
     try {
+      if (!currentUser.emailVerified) {
+        const msg = `এই Google অ্যাকাউন্ট (${currentUser.email || 'Unknown'}) ভেরিফায়েড নয়। ভেরিফায়েড Admin Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।`;
+        suppressNextClearErrorRef.current = true;
+        await firebaseSignOut(auth).catch(() => {});
+        if (seq === roleCheckSeqRef.current) {
+          setUser(null);
+          setIsFirebaseAdmin(false);
+          setAuthError(msg);
+        }
+        return false;
+      }
+
       const isBootstrapped =
         currentUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
       if (isBootstrapped) {
-        setIsFirebaseAdmin(true);
-        setAuthError(null);
+        if (seq === roleCheckSeqRef.current) {
+          setUser(currentUser);
+          setIsFirebaseAdmin(true);
+          setAuthError(null);
+        }
         try {
           const adminRef = doc(db, 'admins', currentUser.uid);
           const snap = await getDoc(adminRef);
@@ -90,30 +113,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             });
           }
         } catch {
-          // Non-fatal
+          // Non-fatal: bootstrapped email still matches firestore.rules isBootstrappedAdmin()
         }
-        return;
+        return true;
       }
 
       const adminDoc = await getDoc(doc(db, 'admins', currentUser.uid));
       const allowed = adminDoc.exists();
-      setIsFirebaseAdmin(allowed);
-      if (!allowed) {
-        setAuthError(
-          `এই অ্যাকাউন্টটি (${currentUser.email || 'Google user'}) Admin হিসেবে অনুমোদিত নয়। অনুগ্রহ করে অনুমোদিত Admin Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।`
-        );
-      } else {
-        setAuthError(null);
+      if (allowed) {
+        if (seq === roleCheckSeqRef.current) {
+          setUser(currentUser);
+          setIsFirebaseAdmin(true);
+          setAuthError(null);
+        }
+        return true;
       }
-    } catch {
-      setIsFirebaseAdmin(false);
+
+      const rejectedMsg = `এই Google অ্যাকাউন্টটি (${currentUser.email || 'Google user'}) Admin হিসেবে অনুমোদিত নয়। অনুগ্রহ করে অনুমোদিত Admin Google (${BOOTSTRAPPED_ADMIN_EMAIL}) দিয়ে সাইন-ইন করুন।`;
+      suppressNextClearErrorRef.current = true;
+      await firebaseSignOut(auth).catch(() => {});
+      if (seq === roleCheckSeqRef.current) {
+        setUser(null);
+        setIsFirebaseAdmin(false);
+        setAuthError(rejectedMsg);
+      }
+      return false;
+    } catch (err) {
+      if (seq === roleCheckSeqRef.current) {
+        setIsFirebaseAdmin(false);
+        setAuthError(formatGoogleAuthError(err));
+      }
+      return false;
     } finally {
-      setAdminChecking(false);
+      if (seq === roleCheckSeqRef.current) {
+        setAdminChecking(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     let active = true;
+    let unsubscribe: (() => void) | undefined;
+
     checkAdminSessionApi()
       .then((ok) => {
         if (active) setIsPasscodeAdmin(ok);
@@ -122,26 +163,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (active) setSessionReady(true);
       });
 
-    void getRedirectResult(auth)
-      .then((result) => {
-        if (!active || !result?.user) return;
-        setUser(result.user);
-        return checkAdminRole(result.user);
-      })
-      .catch((err) => {
+    async function initFirebaseAuth() {
+      await persistenceReady;
+
+      // Resolve any pending OAuth redirect BEFORE settling firebaseReady
+      // so mobile/redirect logins never flash unauthenticated or bounce between routes.
+      try {
+        const redirectResult = await getRedirectResult(auth);
+        if (active && redirectResult?.user) {
+          await checkAdminRole(redirectResult.user);
+        }
+      } catch (err) {
         if (active) {
           setAuthError(formatGoogleAuthError(err));
         }
-      });
+      }
 
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      await checkAdminRole(nextUser);
-      if (active) setFirebaseReady(true);
-    });
+      if (!active) return;
+
+      let initialSnapshotHandled = false;
+      unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+        if (!active) return;
+
+        if (!nextUser) {
+          setUser(null);
+          setIsFirebaseAdmin(false);
+          setAdminChecking(false);
+          if (suppressNextClearErrorRef.current) {
+            suppressNextClearErrorRef.current = false;
+          }
+          if (!initialSnapshotHandled) {
+            initialSnapshotHandled = true;
+            setFirebaseReady(true);
+          }
+          return;
+        }
+
+        setUser(nextUser);
+        await checkAdminRole(nextUser);
+        if (active && !initialSnapshotHandled) {
+          initialSnapshotHandled = true;
+          setFirebaseReady(true);
+        }
+      });
+    }
+
+    void initFirebaseAuth();
+
     return () => {
       active = false;
-      unsubscribe();
+      if (unsubscribe) unsubscribe();
     };
   }, [checkAdminRole]);
 
@@ -154,23 +225,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
+    if (googleSignInBusyRef.current) return;
+    googleSignInBusyRef.current = true;
     setAuthError(null);
+    setAdminChecking(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await persistenceReady;
+      const cred = await signInWithPopup(auth, googleProvider);
+      const allowed = await checkAdminRole(cred.user);
+      if (!allowed) {
+        throw new Error(
+          `এই Google অ্যাকাউন্টটি (${cred.user.email || 'Google user'}) Admin হিসেবে অনুমোদিত নয়। অনুগ্রহ করে ${BOOTSTRAPPED_ADMIN_EMAIL} দিয়ে সাইন-ইন করুন।`
+        );
+      }
     } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
+      const code = getAuthErrorCode(err);
       if (REDIRECT_FALLBACK_CODES.has(code)) {
         await signInWithRedirect(auth, googleProvider);
         return;
       }
       const message = formatGoogleAuthError(err);
       setAuthError(message);
+      setAdminChecking(false);
       throw new Error(message);
+    } finally {
+      googleSignInBusyRef.current = false;
     }
-  }, []);
+  }, [checkAdminRole]);
 
   const signOut = useCallback(async () => {
     await logoutAdminPasscodeApi();
@@ -179,7 +260,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (auth.currentUser) {
       await firebaseSignOut(auth);
     }
+    setUser(null);
     setIsFirebaseAdmin(false);
+    setAdminChecking(false);
   }, []);
 
   const refreshAdminStatus = useCallback(async () => {

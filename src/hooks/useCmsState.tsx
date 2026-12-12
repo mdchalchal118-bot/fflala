@@ -9,8 +9,8 @@ import React, {
 import {
   collection,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   limit,
   onSnapshot,
   query,
@@ -111,11 +111,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         topupsSnap,
         glorySnap,
       ] = await Promise.all([
-        getDoc(doc(db, 'website_settings', 'public')),
-        getDoc(doc(db, 'website_settings', 'payments')),
-        getDocs(query(collection(db, 'banners'), where('active', '==', true), limit(50))),
-        getDocs(query(collection(db, 'categories'), limit(50))),
-        getDocs(
+        getDocFromServer(doc(db, 'website_settings', 'public')),
+        getDocFromServer(doc(db, 'website_settings', 'payments')),
+        getDocsFromServer(query(collection(db, 'banners'), where('active', '==', true), limit(50))),
+        getDocsFromServer(query(collection(db, 'categories'), limit(50))),
+        getDocsFromServer(
           query(
             collection(db, 'tools'),
             where('status', '==', 'PUBLIC'),
@@ -123,10 +123,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             limit(60)
           )
         ),
-        getDocs(query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100))),
-        getDocs(query(collection(db, 'service_categories'), where('isPublished', '==', true), limit(40))),
-        getDocs(query(collection(db, 'topup_products'), where('isEnabled', '==', true), limit(100))),
-        getDocs(query(collection(db, 'glory_packages'), where('isEnabled', '==', true), limit(100))),
+        getDocsFromServer(query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100))),
+        getDocsFromServer(query(collection(db, 'service_categories'), where('isPublished', '==', true), limit(40))),
+        getDocsFromServer(query(collection(db, 'topup_products'), where('isEnabled', '==', true), limit(100))),
+        getDocsFromServer(query(collection(db, 'glory_packages'), where('isEnabled', '==', true), limit(100))),
       ]);
 
       const settings = normalizePublicSettings(

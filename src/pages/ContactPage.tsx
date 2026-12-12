@@ -8,7 +8,7 @@ import { isSafeUrl } from '../utils/validation';
 
 export function ContactPage() {
   const { notify } = useToast();
-  const { cms } = useCmsState();
+  const { cms, loading } = useCmsState();
   const settings = cms.settings;
 
   const [name, setName] = useState('');
@@ -17,6 +17,18 @@ export function ContactPage() {
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-pulse space-y-6">
+        <div className="h-8 w-56 bg-slate-200 rounded" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-5 h-64 bg-white border border-slate-200 rounded-[18px]" />
+          <div className="lg:col-span-7 h-80 bg-white border border-slate-200 rounded-[18px]" />
+        </div>
+      </div>
+    );
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

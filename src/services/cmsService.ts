@@ -52,16 +52,10 @@ const STATIC_PASSCODE_KEY = 'lala_hub_static_pass_v1';
 const STATIC_LOCK_KEY = 'lala_hub_static_lock_v1';
 
 let memoryAdminToken: string | null = null;
-let memorySnapshot: CmsStateSnapshot | null = null;
-let lastLoadUsedFallback = false;
 
 function isJsonResponse(res: Response): boolean {
   const ct = res.headers.get('content-type') || '';
   return ct.toLowerCase().includes('application/json');
-}
-
-export function isUsingLocalFallback(): boolean {
-  return lastLoadUsedFallback;
 }
 
 export function setMemoryAdminToken(token: string | null): void {
@@ -98,10 +92,6 @@ export function getEmptyCmsSnapshot(): CmsStateSnapshot {
   };
 }
 
-export function getSeedFallbackSnapshot(): CmsStateSnapshot {
-  return getEmptyCmsSnapshot();
-}
-
 function mergeWithBaseSettings(
   base: CmsStateSnapshot,
   incoming: Partial<CmsStateSnapshot>
@@ -136,48 +126,6 @@ export function emitCmsUpdated(settings?: WebsitePublicSettings): void {
   }
 }
 
-export async function fetchPublicCmsState(): Promise<{
-  data: CmsStateSnapshot;
-  isLocalFallback: boolean;
-}> {
-  return {
-    data: memorySnapshot || getEmptyCmsSnapshot(),
-    isLocalFallback: false,
-  };
-}
-
-export async function fetchAdminCmsState(): Promise<{
-  data: CmsStateSnapshot;
-  isLocalFallback: boolean;
-}> {
-  try {
-    const res = await fetch('/api/admin/state', {
-      method: 'GET',
-      credentials: 'include',
-      headers: buildAuthHeaders(),
-      cache: 'no-store',
-    });
-    if (res.status === 401) {
-      throw new Error('UNAUTHORIZED');
-    }
-    if (!res.ok || !isJsonResponse(res)) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as CmsStateSnapshot;
-    const merged = mergeWithBaseSettings(getEmptyCmsSnapshot(), data);
-    memorySnapshot = merged;
-    lastLoadUsedFallback = false;
-    return { data: merged, isLocalFallback: false };
-  } catch (err) {
-    if (err instanceof Error && err.message === 'UNAUTHORIZED') {
-      throw err;
-    }
-    lastLoadUsedFallback = true;
-    return {
-      data: memorySnapshot || getEmptyCmsSnapshot(),
-      isLocalFallback: true,
-    };
-  }
-}
-
 export async function saveAdminCmsState(
   patch: Partial<CmsStateSnapshot> & {
     activityAction?: string;
@@ -190,12 +138,12 @@ export async function saveAdminCmsState(
     );
   }
 
-  const fallbackBaseline = memorySnapshot || getEmptyCmsSnapshot();
+  const emptyBase = getEmptyCmsSnapshot();
 
-  // 1. Strict primary cloud persistence via Firebase Firestore (throws if rejected)
-  await saveCmsSnapshotToFirestore(patch, fallbackBaseline);
+  // Strict primary cloud persistence via Firebase Firestore (throws if rejected)
+  await saveCmsSnapshotToFirestore(patch, emptyBase);
 
-  // 2. Best-effort mirror to local Express store in dev/Node preview (non-blocking)
+  // Best-effort mirror to local Express store in dev/Node preview (non-blocking)
   void fetch('/api/admin/state', {
     method: 'PUT',
     credentials: 'include',
@@ -203,11 +151,7 @@ export async function saveAdminCmsState(
     body: JSON.stringify(patch),
   }).catch(() => {});
 
-  const base = memorySnapshot || getEmptyCmsSnapshot();
-  const merged = mergeWithBaseSettings(base, patch);
-
-  memorySnapshot = merged;
-  lastLoadUsedFallback = false;
+  const merged = mergeWithBaseSettings(emptyBase, patch);
   emitCmsUpdated(merged.settings);
   return { data: merged, isLocalFallback: false };
 }
@@ -220,7 +164,7 @@ export async function importCmsBackup(
       'Firebase-এ ব্যাকআপ ইমপোর্ট করতে প্রথমে Google Admin দিয়ে লগইন করুন।'
     );
   }
-  const base = memorySnapshot || getEmptyCmsSnapshot();
+  const base = getEmptyCmsSnapshot();
   await saveCmsSnapshotToFirestore(payload, base);
 
   void fetch('/api/admin/import', {
@@ -231,8 +175,6 @@ export async function importCmsBackup(
   }).catch(() => {});
 
   const merged = mergeWithBaseSettings(base, payload);
-  memorySnapshot = merged;
-  lastLoadUsedFallback = false;
   emitCmsUpdated(merged.settings);
   return merged;
 }

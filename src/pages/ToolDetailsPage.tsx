@@ -26,7 +26,7 @@ export function ToolDetailsPage() {
   const { notify } = useToast();
   const { cms, loading: cmsLoading } = useCmsState();
 
-  const [fallbackTool, setFallbackTool] = useState<Tool | null>(null);
+  const [directTool, setDirectTool] = useState<Tool | null>(null);
   const [attachedFile, setAttachedFile] = useState<ManagedFile | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [activeScreenshot, setActiveScreenshot] = useState<string>('');
@@ -38,11 +38,11 @@ export function ToolDetailsPage() {
         (t.id === toolId || t.slug === toolId) && t.status === 'PUBLIC' && t.isPublished
     ) || null;
 
-  const tool = cmsTool || fallbackTool;
+  const tool = cmsTool || directTool;
 
   useEffect(() => {
     let active = true;
-    setFallbackTool(null);
+    setDirectTool(null);
     setAttachedFile(null);
     setActiveScreenshot('');
     setTutorialModalOpen(false);
@@ -72,7 +72,7 @@ export function ToolDetailsPage() {
         try {
           const remote = await fetchToolById(toolId);
           if (active && remote && remote.status === 'PUBLIC' && remote.isPublished) {
-            setFallbackTool(remote);
+            setDirectTool(remote);
             setActiveScreenshot(remote.screenshots?.[0] || remote.thumbnailUrl || '');
           }
         } catch {

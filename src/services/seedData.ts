@@ -1,14 +1,7 @@
 import type {
   BackgroundMusicConfig,
   BannerSettings,
-  BannerSlideItem,
-  Category,
-  GloryPackage,
-  ManagedFile,
   PaymentSettings,
-  ServiceCategoryCard,
-  Tool,
-  TopupProduct,
   WebsitePublicSettings,
 } from '../types';
 
@@ -83,12 +76,3 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   currency: 'BDT',
   methods: [],
 };
-
-// All demo/seed arrays are intentionally empty — content comes strictly from Firebase Firestore.
-export const DEMO_CATEGORIES: Omit<Category, 'createdAt' | 'updatedAt'>[] = [];
-export const DEMO_FILES: Omit<ManagedFile, 'createdAt' | 'updatedAt'>[] = [];
-export const DEMO_TOOLS: Omit<Tool, 'createdAt' | 'updatedAt'>[] = [];
-export const DEMO_TOPUP_PRODUCTS: Omit<TopupProduct, 'createdAt' | 'updatedAt'>[] = [];
-export const DEMO_GLORY_PACKAGES: Omit<GloryPackage, 'createdAt' | 'updatedAt'>[] = [];
-export const DEFAULT_SERVICE_CATEGORIES: ServiceCategoryCard[] = [];
-export const DEFAULT_BANNER_SLIDES: BannerSlideItem[] = [];

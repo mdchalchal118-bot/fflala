@@ -5,8 +5,15 @@ import { ArrowLeft, Eye, EyeOff, Lock, LogIn, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
 export function AdminLoginPage() {
-  const { authReady, isAdmin, loginWithPasscode, signInWithGoogle, authError, clearAuthError } =
-    useAuth();
+  const {
+    authReady,
+    adminChecking,
+    isAdmin,
+    loginWithPasscode,
+    signInWithGoogle,
+    authError,
+    clearAuthError,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [password, setPassword] = useState('');
@@ -19,10 +26,10 @@ export function AdminLoginPage() {
   const [secondsLeft, setSecondsLeft] = useState(0);
 
   useEffect(() => {
-    if (authReady && isAdmin) {
+    if (authReady && !adminChecking && isAdmin) {
       navigate('/admin', { replace: true });
     }
-  }, [authReady, isAdmin, navigate]);
+  }, [authReady, adminChecking, isAdmin, navigate]);
 
   useEffect(() => {
     if (lockedUntil <= Date.now()) {
@@ -84,6 +91,17 @@ export function AdminLoginPage() {
   }
 
   const displayedError = error || authError || '';
+
+  if (!authReady || (adminChecking && !googleLoading && !displayedError)) {
+    return (
+      <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center px-4">
+        <div className="flex flex-col items-center gap-3 text-sm text-[#4B5563]">
+          <div className="w-7 h-7 rounded-full border-2 border-[#12B83B] border-t-transparent animate-spin" />
+          <span>Verifying session...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center px-4 py-12">
