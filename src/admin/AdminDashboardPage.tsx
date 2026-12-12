@@ -33,6 +33,7 @@ export function AdminDashboardPage() {
     isAdmin,
     isFirebaseAdmin,
     adminChecking,
+    authError,
     signInWithGoogle,
     signOut,
   } = useAuth();
@@ -257,6 +258,11 @@ export function AdminDashboardPage() {
                 <p className="text-[11px] text-[#4B5563]">
                   এখন শুধু লাইভ ডেটা দেখা যাচ্ছে। যেকোনো ব্যানার বা তথ্য Netlify-তে সেভ করতে "Sign In with Google" করুন।
                 </p>
+                {authError && (
+                  <p className="mt-1.5 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                    {authError}
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">

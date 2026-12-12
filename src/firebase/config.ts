@@ -17,8 +17,8 @@ function readEnv(value: string | undefined): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-// Permanent Firebase Configuration embedded directly in code
-// Optional VITE_FIREBASE_* env vars can override if explicitly set.
+// Permanent Firebase Configuration embedded directly in code so GitHub/Netlify/local
+// always connect to the exact project without manual env var setup or mismatched overrides.
 const EMBEDDED_FIREBASE_CONFIG = {
   projectId: 'herculian-cogency-qct7q',
   appId: '1:176193859503:web:1f38c17ba8b2fb60a3c95a',
@@ -27,24 +27,9 @@ const EMBEDDED_FIREBASE_CONFIG = {
   firestoreDatabaseId: 'ai-studio-39bfb9da-04f1-4547-a400-5189e1e38872',
   storageBucket: 'herculian-cogency-qct7q.firebasestorage.app',
   messagingSenderId: '176193859503',
-};
+} as const;
 
-export const FIREBASE_CONFIG = {
-  apiKey: readEnv(import.meta.env.VITE_FIREBASE_API_KEY) || EMBEDDED_FIREBASE_CONFIG.apiKey,
-  authDomain:
-    readEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN) || EMBEDDED_FIREBASE_CONFIG.authDomain,
-  projectId: readEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID) || EMBEDDED_FIREBASE_CONFIG.projectId,
-  storageBucket:
-    readEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET) ||
-    EMBEDDED_FIREBASE_CONFIG.storageBucket,
-  messagingSenderId:
-    readEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID) ||
-    EMBEDDED_FIREBASE_CONFIG.messagingSenderId,
-  appId: readEnv(import.meta.env.VITE_FIREBASE_APP_ID) || EMBEDDED_FIREBASE_CONFIG.appId,
-  firestoreDatabaseId:
-    readEnv(import.meta.env.VITE_FIREBASE_DATABASE_ID) ||
-    EMBEDDED_FIREBASE_CONFIG.firestoreDatabaseId,
-};
+export const FIREBASE_CONFIG = { ...EMBEDDED_FIREBASE_CONFIG };
 
 export const BOOTSTRAPPED_ADMIN_EMAIL =
   readEnv(import.meta.env.VITE_ADMIN_EMAIL) || 'mdchalchal118@gmail.com';
@@ -78,7 +63,7 @@ export function formatGoogleAuthError(err: unknown): string {
   const host = typeof window !== 'undefined' ? window.location.hostname : 'fflala-site.netlify.app';
 
   if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
-    return `এই ডোমেইন (${host}) Firebase Authorized Domains-এ যুক্ত নেই। Firebase Console → Authentication → Settings → Authorized domains-এ "${host}" যোগ করুন।`;
+    return `এই ডোমেইন (${host}) Firebase প্রোজেক্ট "${FIREBASE_CONFIG.projectId}"-এর Authorized Domains-এ যুক্ত নেই। Firebase Console → Authentication → Settings → Authorized domains-এ "${host}" যোগ করুন।`;
   }
   if (code === 'auth/popup-closed-by-user') {
     return 'Google সাইন-ইন পপআপ বন্ধ করা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';

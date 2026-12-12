@@ -65,22 +65,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const roleCheckSeqRef = useRef(0);
   const googleSignInBusyRef = useRef(false);
   const suppressNextClearErrorRef = useRef(false);
+  const lastRoleErrorRef = useRef<string | null>(null);
 
-  const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearAuthError = useCallback(() => {
+    lastRoleErrorRef.current = null;
+    setAuthError(null);
+  }, []);
 
   const checkAdminRole = useCallback(async (currentUser: User | null): Promise<boolean> => {
     const seq = ++roleCheckSeqRef.current;
 
     if (!currentUser) {
+      lastRoleErrorRef.current = null;
       setIsFirebaseAdmin(false);
       setAdminChecking(false);
       return false;
     }
 
+    lastRoleErrorRef.current = null;
     setAdminChecking(true);
     try {
       if (!currentUser.emailVerified) {
         const msg = `এই Google অ্যাকাউন্ট (${currentUser.email || 'Unknown'}) ভেরিফায়েড নয়। ভেরিফায়েড Admin Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন।`;
+        lastRoleErrorRef.current = msg;
         suppressNextClearErrorRef.current = true;
         await firebaseSignOut(auth).catch(() => {});
         if (seq === roleCheckSeqRef.current) {
@@ -130,6 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const rejectedMsg = `এই Google অ্যাকাউন্টটি (${currentUser.email || 'Google user'}) Admin হিসেবে অনুমোদিত নয়। অনুগ্রহ করে অনুমোদিত Admin Google (${BOOTSTRAPPED_ADMIN_EMAIL}) দিয়ে সাইন-ইন করুন।`;
+      lastRoleErrorRef.current = rejectedMsg;
       suppressNextClearErrorRef.current = true;
       await firebaseSignOut(auth).catch(() => {});
       if (seq === roleCheckSeqRef.current) {
@@ -139,9 +147,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return false;
     } catch (err) {
+      const msg = formatGoogleAuthError(err);
+      lastRoleErrorRef.current = msg;
       if (seq === roleCheckSeqRef.current) {
         setIsFirebaseAdmin(false);
-        setAuthError(formatGoogleAuthError(err));
+        setAuthError(msg);
       }
       return false;
     } finally {
@@ -227,6 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     if (googleSignInBusyRef.current) return;
     googleSignInBusyRef.current = true;
+    lastRoleErrorRef.current = null;
     setAuthError(null);
     setAdminChecking(true);
     try {
@@ -235,14 +246,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const allowed = await checkAdminRole(cred.user);
       if (!allowed) {
         throw new Error(
-          `এই Google অ্যাকাউন্টটি (${cred.user.email || 'Google user'}) Admin হিসেবে অনুমোদিত নয়। অনুগ্রহ করে ${BOOTSTRAPPED_ADMIN_EMAIL} দিয়ে সাইন-ইন করুন।`
+          lastRoleErrorRef.current ||
+            `এই Google অ্যাকাউন্টটি (${cred.user.email || 'Google user'}) Admin হিসেবে অনুমোদিত নয়। অনুগ্রহ করে ${BOOTSTRAPPED_ADMIN_EMAIL} দিয়ে সাইন-ইন করুন।`
         );
       }
     } catch (err) {
       const code = getAuthErrorCode(err);
       if (REDIRECT_FALLBACK_CODES.has(code)) {
-        await signInWithRedirect(auth, googleProvider);
-        return;
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectMsg = formatGoogleAuthError(redirectErr);
+          setAuthError(redirectMsg);
+          setAdminChecking(false);
+          throw new Error(redirectMsg);
+        }
       }
       const message = formatGoogleAuthError(err);
       setAuthError(message);
