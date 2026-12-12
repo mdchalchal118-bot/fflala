@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useToast } from '../../components/Toast';
-import { saveAdminCmsState } from '../../services/cmsService';
+import { formatCmsSaveError, saveAdminCmsState } from '../../services/cmsService';
 import { DEFAULT_BACKGROUND_MUSIC } from '../../services/seedData';
 import type { BackgroundMusicConfig, WebsitePublicSettings } from '../../types';
 import { uploadBackgroundAudio } from '../../utils/audioUpload';
@@ -170,7 +170,7 @@ export function BackgroundMusicModule({
           : 'ব্যাকগ্রাউন্ড মিউজিক বন্ধ করা হয়েছে।'
       );
     } catch (err) {
-      notify('সেভ ব্যর্থ হয়েছে', 'error', err instanceof Error ? err.message : undefined);
+      notify('সেভ ব্যর্থ হয়েছে', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -201,7 +201,7 @@ export function BackgroundMusicModule({
       await onRefresh();
       notify('মিউজিক ডিলিট করা হয়েছে', 'success', 'ওয়েবসাইট থেকে ব্যাকগ্রাউন্ড মিউজিক বন্ধ ও মুছে ফেলা হয়েছে।');
     } catch (err) {
-      notify('ডিলিট ব্যর্থ হয়েছে', 'error', err instanceof Error ? err.message : undefined);
+      notify('ডিলিট ব্যর্থ হয়েছে', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }

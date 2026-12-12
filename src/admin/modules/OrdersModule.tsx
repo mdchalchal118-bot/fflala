@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CreditCard, Eye, PackageCheck, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { useToast } from '../../components/Toast';
-import { saveAdminCmsState, updateAdminOrderStatus } from '../../services/cmsService';
+import { formatCmsSaveError, saveAdminCmsState, updateAdminOrderStatus } from '../../services/cmsService';
 import type { Order, OrderStatus, PaymentMethodConfig, PaymentSettings } from '../../types';
 import { formatTimestamp } from '../../utils/validation';
 
@@ -69,6 +69,7 @@ export function OrdersModule({
     try {
       await updateAdminOrderStatus({
         orderId: activeOrder.id,
+        orderCode: activeOrder.orderCode,
         status: nextStatus,
         internalNotes,
         publicNote,
@@ -77,7 +78,7 @@ export function OrdersModule({
       setActiveOrder(null);
       notify('Order updated', 'success', `${activeOrder.orderCode} -> ${nextStatus}`);
     } catch (err) {
-      notify('Update failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Update failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -126,7 +127,7 @@ export function OrdersModule({
       await onRefresh();
       notify('Payment channels saved', 'success');
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }

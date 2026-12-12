@@ -5,6 +5,7 @@ import { useToast } from '../../components/Toast';
 import {
   changeAdminPasswordApi,
   deleteAdminMessage,
+  formatCmsSaveError,
   saveAdminCmsState,
   updateAdminMessageStatus,
 } from '../../services/cmsService';
@@ -50,21 +51,29 @@ export function ContactLinksModule({
       await onRefresh();
       notify('Contact links saved', 'success');
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleMarkRead(id: string) {
-    await updateAdminMessageStatus(id, 'read');
-    await onRefresh();
+    try {
+      await updateAdminMessageStatus(id, 'read');
+      await onRefresh();
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleDeleteMsg(id: string) {
-    await deleteAdminMessage(id);
-    await onRefresh();
-    notify('Message deleted', 'success');
+    try {
+      await deleteAdminMessage(id);
+      await onRefresh();
+      notify('Message deleted', 'success');
+    } catch (err) {
+      notify('Delete failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   return (

@@ -42,6 +42,8 @@ interface CmsContextValue {
   loading: boolean;
   isLocalFallback: boolean;
   firestoreLive: boolean;
+  firestoreError: string | null;
+  lastSyncedAt: number | null;
   updateAvailable: boolean;
   triggerAppRefresh: () => Promise<void>;
   refreshCms: () => Promise<void>;
@@ -89,6 +91,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [isLocalFallback, setIsLocalFallback] = useState(false);
   const [firestoreLive, setFirestoreLive] = useState(false);
+  const [firestoreError, setFirestoreError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
   const initialAppVersionRef = useRef<number | null>(null);
@@ -158,8 +162,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       }));
       setFirestoreLive(true);
       setIsLocalFallback(false);
-    } catch {
-      // Listeners remain primary; ignore transient refresh failure
+      setFirestoreError(null);
+      setLastSyncedAt(Date.now());
+    } catch (err) {
+      setFirestoreError(err instanceof Error ? err.message : 'Firestore refresh failed');
     } finally {
       setLoading(false);
     }
@@ -221,12 +227,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     };
     const onFocusOrOnline = () => {
       void checkForDeployedBuildUpdate();
-      void refreshCms();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         void checkForDeployedBuildUpdate();
-        void refreshCms();
       }
     };
     window.addEventListener('lala-cms-updated', onUpdated);
@@ -265,6 +269,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
     const logSnapshotError = (label: string, key: string, err: unknown) => {
       console.error(`Firestore live listener error (${label}):`, err);
+      const msg = err instanceof Error ? err.message : String(err || 'Sync error');
+      setFirestoreError(`${label}: ${msg}`);
       markSettled(key);
     };
 
@@ -285,6 +291,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
             setFirestoreLive(true);
             setIsLocalFallback(false);
+            setFirestoreError(null);
+            setLastSyncedAt(Date.now());
             setCms((prev) => ({
               ...prev,
               settings: mergedSettings,
@@ -436,6 +444,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         loading,
         isLocalFallback,
         firestoreLive,
+        firestoreError,
+        lastSyncedAt,
         updateAvailable,
         triggerAppRefresh,
         refreshCms,

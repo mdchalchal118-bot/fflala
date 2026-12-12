@@ -23,7 +23,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { SafeImage } from '../../components/SafeImage';
 import { useToast } from '../../components/Toast';
-import { saveAdminCmsState } from '../../services/cmsService';
+import { formatCmsSaveError, saveAdminCmsState } from '../../services/cmsService';
 import { DEFAULT_BANNER_SETTINGS } from '../../services/seedData';
 import type {
   BannerMediaType,
@@ -134,7 +134,7 @@ export function BannersModule({
       await onRefresh();
       notify('Banner layout saved', 'success', 'Live banner dimensions updated for all visitors.');
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSavingSettings(false);
     }
@@ -158,7 +158,7 @@ export function BannersModule({
       await onRefresh();
       notify('Reset to default', 'success', 'Banner sizing restored to recommended defaults.');
     } catch (err) {
-      notify('Reset failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Reset failed', 'error', formatCmsSaveError(err));
     } finally {
       setSavingSettings(false);
     }
@@ -247,7 +247,7 @@ export function BannersModule({
       setModalOpen(false);
       notify(form.id ? 'Banner updated' : 'Banner added', 'success');
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -259,18 +259,22 @@ export function BannersModule({
       await persistBanners(next, item.active ? 'Hid banner' : 'Activated banner', item.title || item.id);
       notify(item.active ? 'Banner hidden' : 'Banner active', 'success');
     } catch (err) {
-      notify('Failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Failed', 'error', formatCmsSaveError(err));
     }
   }
 
   async function handleMove(index: number, dir: -1 | 1) {
     const swapIndex = index + dir;
     if (swapIndex < 0 || swapIndex >= sorted.length) return;
-    const copy = [...sorted];
-    const [moved] = copy.splice(index, 1);
-    copy.splice(swapIndex, 0, moved);
-    const reindexed = copy.map((b, i) => ({ ...b, sortOrder: i + 1 }));
-    await persistBanners(reindexed, 'Reordered banners', moved.title || moved.id);
+    try {
+      const copy = [...sorted];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(swapIndex, 0, moved);
+      const reindexed = copy.map((b, i) => ({ ...b, sortOrder: i + 1 }));
+      await persistBanners(reindexed, 'Reordered banners', moved.title || moved.id);
+    } catch (err) {
+      notify('Reorder failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function confirmDelete() {
@@ -282,7 +286,7 @@ export function BannersModule({
       setDeleteTarget(null);
       notify('Banner deleted', 'success');
     } catch (err) {
-      notify('Delete failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Delete failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }

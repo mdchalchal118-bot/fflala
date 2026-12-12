@@ -18,7 +18,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { SafeImage } from '../../components/SafeImage';
 import { useToast } from '../../components/Toast';
-import { saveAdminCmsState } from '../../services/cmsService';
+import { formatCmsSaveError, saveAdminCmsState } from '../../services/cmsService';
 import type {
   GloryPackage,
   ServiceCategoryCard,
@@ -294,112 +294,128 @@ export function ServicesPackagesModule({
       setModalOpen(false);
       notify(form.id ? 'Package updated' : 'Package created', 'success', form.name);
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleTogglePublish(item: UnifiedPackageItem) {
-    if (item.kind === 'topup') {
-      await saveAdminCmsState({
-        topupProducts: topupProducts.map((p) =>
-          p.id === item.id ? { ...p, isEnabled: !p.isEnabled } : p
-        ),
-        activityAction: item.isEnabled ? 'Unpublished package' : 'Published package',
-        activityTarget: item.name,
-      });
-    } else {
-      await saveAdminCmsState({
-        gloryPackages: gloryPackages.map((g) =>
-          g.id === item.id ? { ...g, isEnabled: !g.isEnabled } : g
-        ),
-        activityAction: item.isEnabled ? 'Unpublished package' : 'Published package',
-        activityTarget: item.name,
-      });
+    try {
+      if (item.kind === 'topup') {
+        await saveAdminCmsState({
+          topupProducts: topupProducts.map((p) =>
+            p.id === item.id ? { ...p, isEnabled: !p.isEnabled } : p
+          ),
+          activityAction: item.isEnabled ? 'Unpublished package' : 'Published package',
+          activityTarget: item.name,
+        });
+      } else {
+        await saveAdminCmsState({
+          gloryPackages: gloryPackages.map((g) =>
+            g.id === item.id ? { ...g, isEnabled: !g.isEnabled } : g
+          ),
+          activityAction: item.isEnabled ? 'Unpublished package' : 'Published package',
+          activityTarget: item.name,
+        });
+      }
+      await onRefresh();
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
     }
-    await onRefresh();
   }
 
   async function handleToggleStock(item: UnifiedPackageItem) {
-    if (item.kind === 'topup') {
-      await saveAdminCmsState({
-        topupProducts: topupProducts.map((p) =>
-          p.id === item.id ? { ...p, inStock: !p.inStock } : p
-        ),
-        activityAction: item.inStock ? 'Marked Out of Stock' : 'Marked In Stock',
-        activityTarget: item.name,
-      });
-    } else {
-      await saveAdminCmsState({
-        gloryPackages: gloryPackages.map((g) =>
-          g.id === item.id ? { ...g, inStock: !g.inStock } : g
-        ),
-        activityAction: item.inStock ? 'Marked Out of Stock' : 'Marked In Stock',
-        activityTarget: item.name,
-      });
+    try {
+      if (item.kind === 'topup') {
+        await saveAdminCmsState({
+          topupProducts: topupProducts.map((p) =>
+            p.id === item.id ? { ...p, inStock: !p.inStock } : p
+          ),
+          activityAction: item.inStock ? 'Marked Out of Stock' : 'Marked In Stock',
+          activityTarget: item.name,
+        });
+      } else {
+        await saveAdminCmsState({
+          gloryPackages: gloryPackages.map((g) =>
+            g.id === item.id ? { ...g, inStock: !g.inStock } : g
+          ),
+          activityAction: item.inStock ? 'Marked Out of Stock' : 'Marked In Stock',
+          activityTarget: item.name,
+        });
+      }
+      await onRefresh();
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
     }
-    await onRefresh();
   }
 
   async function handleDuplicate(item: UnifiedPackageItem) {
-    if (item.kind === 'topup' && item.rawTopup) {
-      const copy: TopupProduct = {
-        ...item.rawTopup,
-        id: `ff-${Date.now()}`,
-        name: `${item.rawTopup.name} (Copy)`,
-        isEnabled: false,
-        sortOrder: unifiedList.length + 1,
-      };
-      await saveAdminCmsState({
-        topupProducts: [...topupProducts, copy],
-        activityAction: 'Duplicated package',
-        activityTarget: copy.name,
-      });
-    } else if (item.kind === 'glory' && item.rawGlory) {
-      const copy: GloryPackage = {
-        ...item.rawGlory,
-        id: `glory-${Date.now()}`,
-        name: `${item.rawGlory.name} (Copy)`,
-        isEnabled: false,
-        sortOrder: unifiedList.length + 1,
-      };
-      await saveAdminCmsState({
-        gloryPackages: [...gloryPackages, copy],
-        activityAction: 'Duplicated package',
-        activityTarget: copy.name,
-      });
+    try {
+      if (item.kind === 'topup' && item.rawTopup) {
+        const copy: TopupProduct = {
+          ...item.rawTopup,
+          id: `ff-${Date.now()}`,
+          name: `${item.rawTopup.name} (Copy)`,
+          isEnabled: false,
+          sortOrder: unifiedList.length + 1,
+        };
+        await saveAdminCmsState({
+          topupProducts: [...topupProducts, copy],
+          activityAction: 'Duplicated package',
+          activityTarget: copy.name,
+        });
+      } else if (item.kind === 'glory' && item.rawGlory) {
+        const copy: GloryPackage = {
+          ...item.rawGlory,
+          id: `glory-${Date.now()}`,
+          name: `${item.rawGlory.name} (Copy)`,
+          isEnabled: false,
+          sortOrder: unifiedList.length + 1,
+        };
+        await saveAdminCmsState({
+          gloryPackages: [...gloryPackages, copy],
+          activityAction: 'Duplicated package',
+          activityTarget: copy.name,
+        });
+      }
+      await onRefresh();
+      notify('Duplicated as Draft', 'success');
+    } catch (err) {
+      notify('Duplicate failed', 'error', formatCmsSaveError(err));
     }
-    await onRefresh();
-    notify('Duplicated as Draft', 'success');
   }
 
   async function handleMove(index: number, dir: -1 | 1) {
     const swapIdx = index + dir;
     if (swapIdx < 0 || swapIdx >= filtered.length) return;
-    const a = filtered[index];
-    const b = filtered[swapIdx];
-    const orderA = b.sortOrder;
-    const orderB = a.sortOrder;
+    try {
+      const a = filtered[index];
+      const b = filtered[swapIdx];
+      const orderA = b.sortOrder;
+      const orderB = a.sortOrder;
 
-    const nextTopups = topupProducts.map((p) => {
-      if (a.kind === 'topup' && p.id === a.id) return { ...p, sortOrder: orderA };
-      if (b.kind === 'topup' && p.id === b.id) return { ...p, sortOrder: orderB };
-      return p;
-    });
-    const nextGlories = gloryPackages.map((g) => {
-      if (a.kind === 'glory' && g.id === a.id) return { ...g, sortOrder: orderA };
-      if (b.kind === 'glory' && g.id === b.id) return { ...g, sortOrder: orderB };
-      return g;
-    });
+      const nextTopups = topupProducts.map((p) => {
+        if (a.kind === 'topup' && p.id === a.id) return { ...p, sortOrder: orderA };
+        if (b.kind === 'topup' && p.id === b.id) return { ...p, sortOrder: orderB };
+        return p;
+      });
+      const nextGlories = gloryPackages.map((g) => {
+        if (a.kind === 'glory' && g.id === a.id) return { ...g, sortOrder: orderA };
+        if (b.kind === 'glory' && g.id === b.id) return { ...g, sortOrder: orderB };
+        return g;
+      });
 
-    await saveAdminCmsState({
-      topupProducts: nextTopups,
-      gloryPackages: nextGlories,
-      activityAction: 'Reordered packages',
-      activityTarget: a.name,
-    });
-    await onRefresh();
+      await saveAdminCmsState({
+        topupProducts: nextTopups,
+        gloryPackages: nextGlories,
+        activityAction: 'Reordered packages',
+        activityTarget: a.name,
+      });
+      await onRefresh();
+    } catch (err) {
+      notify('Reorder failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function confirmDeleteSingle() {
@@ -422,6 +438,8 @@ export function ServicesPackagesModule({
       setDeleteTarget(null);
       await onRefresh();
       notify('Package deleted', 'success');
+    } catch (err) {
+      notify('Delete failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -474,6 +492,8 @@ export function ServicesPackagesModule({
       setBulkDeleteOpen(false);
       await onRefresh();
       notify('Bulk update completed', 'success', `${idSet.size} package(s) updated.`);
+    } catch (err) {
+      notify('Bulk update failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }

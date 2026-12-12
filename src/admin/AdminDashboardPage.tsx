@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cloud, LogIn, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, Cloud, LogIn, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../hooks/useAuth';
 import { useCmsState } from '../hooks/useCmsState';
 import { AdminLayout, type AdminSection } from '../layouts/AdminLayout';
 import {
-  fetchAdminCmsState,
+  formatCmsSaveError,
   getEmptyCmsSnapshot,
   markAdminNotificationRead,
 } from '../services/cmsService';
-import { fetchFullAdminSnapshotFromFirestore } from '../services/firestoreService';
+import {
+  fetchFullAdminSnapshotFromFirestore,
+  fetchPublicSnapshotFromFirestore,
+  verifyFirebaseLiveConnection,
+} from '../services/firestoreService';
 import { DEFAULT_BACKGROUND_MUSIC, DEFAULT_BANNER_SETTINGS } from '../services/seedData';
 import type { CmsStateSnapshot } from '../types';
 import { BackgroundMusicModule } from './modules/BackgroundMusicModule';
@@ -32,12 +36,13 @@ export function AdminDashboardPage() {
     signInWithGoogle,
     signOut,
   } = useAuth();
-  const { refreshCms } = useCmsState();
+  const { firestoreLive, firestoreError, lastSyncedAt, refreshCms } = useCmsState();
   const { notify } = useToast();
   const navigate = useNavigate();
 
   const [section, setSection] = useState<AdminSection>('overview');
   const [loading, setLoading] = useState(true);
+  const [checkingConn, setCheckingConn] = useState(false);
   const [signingInGoogle, setSigningInGoogle] = useState(false);
   const [isFallback, setIsFallback] = useState(false);
   const [cms, setCms] = useState<CmsStateSnapshot>(() => getEmptyCmsSnapshot());
@@ -45,35 +50,31 @@ export function AdminDashboardPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      if (isFirebaseAdmin) {
-        const cloud = await fetchFullAdminSnapshotFromFirestore();
-        const emptyBase = getEmptyCmsSnapshot();
-        setCms({
-          ...emptyBase,
-          ...cloud,
-          settings: {
-            ...emptyBase.settings,
-            ...cloud.settings,
-            bannerSettings: {
-              ...DEFAULT_BANNER_SETTINGS,
-              ...(cloud.settings.bannerSettings || {}),
-            },
-            backgroundMusic: {
-              ...DEFAULT_BACKGROUND_MUSIC,
-              ...(cloud.settings.backgroundMusic || {}),
-            },
+      const cloud = isFirebaseAdmin
+        ? await fetchFullAdminSnapshotFromFirestore()
+        : await fetchPublicSnapshotFromFirestore();
+      const emptyBase = getEmptyCmsSnapshot();
+      setCms({
+        ...emptyBase,
+        ...cloud,
+        settings: {
+          ...emptyBase.settings,
+          ...cloud.settings,
+          bannerSettings: {
+            ...DEFAULT_BANNER_SETTINGS,
+            ...(cloud.settings.bannerSettings || {}),
           },
-          paymentSettings: {
-            ...emptyBase.paymentSettings,
-            ...cloud.paymentSettings,
+          backgroundMusic: {
+            ...DEFAULT_BACKGROUND_MUSIC,
+            ...(cloud.settings.backgroundMusic || {}),
           },
-        });
-        setIsFallback(false);
-      } else {
-        const { data, isLocalFallback } = await fetchAdminCmsState();
-        setCms(data);
-        setIsFallback(isLocalFallback);
-      }
+        },
+        paymentSettings: {
+          ...emptyBase.paymentSettings,
+          ...cloud.paymentSettings,
+        },
+      });
+      setIsFallback(!isFirebaseAdmin);
       await refreshCms();
     } catch (err) {
       if (err instanceof Error && err.message === 'UNAUTHORIZED') {
@@ -83,7 +84,7 @@ export function AdminDashboardPage() {
       notify(
         'Error loading dashboard data',
         'error',
-        err instanceof Error ? err.message : undefined
+        formatCmsSaveError(err)
       );
     } finally {
       setLoading(false);
@@ -143,9 +144,35 @@ export function AdminDashboardPage() {
     navigate('/', { replace: true });
   }
 
+  async function handleTestLiveConnection() {
+    setCheckingConn(true);
+    try {
+      const probe = await verifyFirebaseLiveConnection();
+      if (probe.ok) {
+        await loadAll();
+        notify(
+          'Firebase Live OK',
+          'success',
+          `সার্ভার সংযোগ সচল (${probe.latencyMs}ms)${isFirebaseAdmin ? ' · সেভ পারমিশন চালু আছে।' : ' · সেভ করতে Google Sign-In করুন।'}`
+        );
+      } else {
+        notify('Firebase সংযোগ পাওয়া যাচ্ছে না', 'error', probe.error);
+      }
+    } finally {
+      setCheckingConn(false);
+    }
+  }
+
   const notifications = cms.notifications || [];
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const adminLabel = user?.email || 'Admin Passcode Session';
+  const syncedTimeLabel = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : null;
 
   return (
     <AdminLayout
@@ -159,56 +186,102 @@ export function AdminDashboardPage() {
       onSignOut={() => void handleLogout()}
     >
       {/* Firebase Cloud Status Bar */}
-      <div className="mb-5 rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border-slate-200 shadow-xs">
+      <div
+        className={`mb-5 rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
+          firestoreError
+            ? 'bg-rose-50/70 border-rose-200'
+            : isFirebaseAdmin
+            ? 'bg-white border-slate-200'
+            : 'bg-amber-50/60 border-amber-200'
+        }`}
+      >
         {isFirebaseAdmin ? (
           <>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl bg-[#12B83B]/12 text-[#0E8A2B] shrink-0">
-                <ShieldCheck className="w-4 h-4" />
+              <div
+                className={`p-2 rounded-xl shrink-0 ${
+                  firestoreError
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-[#12B83B]/12 text-[#0E8A2B]'
+                }`}
+              >
+                {firestoreError ? (
+                  <ShieldAlert className="w-4 h-4" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#111827]">
-                  Firebase Live Database Connected
+                  {firestoreError
+                    ? 'Firebase Live Sync Error'
+                    : firestoreLive
+                    ? 'Firebase Live Database Connected (100% Live)'
+                    : 'Connecting to Firebase Live Database...'}
                 </p>
                 <p className="text-[11px] text-[#6B7280] truncate">
-                  Signed in as {user?.email || 'Admin'} — all changes save live to Firebase.
+                  {firestoreError
+                    ? firestoreError
+                    : `Signed in as ${user?.email || 'Admin'}${syncedTimeLabel ? ` · Last synced ${syncedTimeLabel}` : ''} — Netlify ও সব ডিভাইসে সরাসরি সেভ হবে।`}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => void loadAll()}
-              className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#12B83B] ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh Data</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={checkingConn || loading}
+                onClick={() => void handleTestLiveConnection()}
+                className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Activity className={`w-3.5 h-3.5 text-[#2563EB] ${checkingConn ? 'animate-pulse' : ''}`} />
+                <span>{checkingConn ? 'Testing...' : 'Test Live'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void loadAll()}
+                className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#12B83B] ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh Data</span>
+              </button>
+            </div>
           </>
         ) : (
           <>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl bg-blue-50 text-[#2563EB] shrink-0">
+              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
                 <Cloud className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#111827]">
-                  Google Admin সাইন-ইন করুন
+                  Firebase-এ সেভ করতে Google Admin সাইন-ইন বাধ্যতামূলক
                 </p>
-                <p className="text-[11px] text-[#6B7280]">
-                  ক্লাউডে স্থায়ীভাবে কার্ড ও সেটিংস সেভ করতে আপনার অনুমোদিত Google Admin অ্যাকাউন্ট দিয়ে লগইন করুন।
+                <p className="text-[11px] text-[#4B5563]">
+                  এখন শুধু লাইভ ডেটা দেখা যাচ্ছে। যেকোনো ব্যানার বা তথ্য Netlify-তে সেভ করতে "Sign In with Google" করুন।
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={signingInGoogle}
-              onClick={() => void handleGoogleAdminSignIn()}
-              className="btn-3d btn-3d-blue inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>{signingInGoogle ? 'Signing in...' : 'Sign In with Google'}</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={checkingConn || loading}
+                onClick={() => void handleTestLiveConnection()}
+                className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Activity className={`w-3.5 h-3.5 text-[#2563EB] ${checkingConn ? 'animate-pulse' : ''}`} />
+                <span>{checkingConn ? 'Testing...' : 'Test Live'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={signingInGoogle}
+                onClick={() => void handleGoogleAdminSignIn()}
+                className="btn-3d btn-3d-blue inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{signingInGoogle ? 'Signing in...' : 'Sign In with Google'}</span>
+              </button>
+            </div>
           </>
         )}
       </div>

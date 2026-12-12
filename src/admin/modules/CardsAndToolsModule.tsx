@@ -21,7 +21,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { SafeImage } from '../../components/SafeImage';
 import { useToast } from '../../components/Toast';
-import { saveAdminCmsState } from '../../services/cmsService';
+import { formatCmsSaveError, saveAdminCmsState } from '../../services/cmsService';
 import type {
   AllowedFileExtension,
   Category,
@@ -331,72 +331,88 @@ export function CardsAndToolsModule({
       setToolModalOpen(false);
       notify(toolForm.id ? 'Tool updated' : 'Tool created', 'success', record.name);
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDuplicateTool(tool: Tool) {
-    const copy: Tool = {
-      ...tool,
-      id: `tool-${Date.now()}`,
-      name: `${tool.name} (Copy)`,
-      slug: `${tool.slug}-copy-${Date.now().toString().slice(-4)}`,
-      sortOrder: sortedTools.length + 1,
-      status: 'DRAFT',
-      isPublished: false,
-      downloadCount: 0,
-    };
-    await saveAdminCmsState({
-      tools: [...sortedTools, copy],
-      activityAction: 'Duplicated tool card',
-      activityTarget: copy.name,
-    });
-    await onRefresh();
-    notify('Tool duplicated as Draft', 'success', copy.name);
+    try {
+      const copy: Tool = {
+        ...tool,
+        id: `tool-${Date.now()}`,
+        name: `${tool.name} (Copy)`,
+        slug: `${tool.slug}-copy-${Date.now().toString().slice(-4)}`,
+        sortOrder: sortedTools.length + 1,
+        status: 'DRAFT',
+        isPublished: false,
+        downloadCount: 0,
+      };
+      await saveAdminCmsState({
+        tools: [...sortedTools, copy],
+        activityAction: 'Duplicated tool card',
+        activityTarget: copy.name,
+      });
+      await onRefresh();
+      notify('Tool duplicated as Draft', 'success', copy.name);
+    } catch (err) {
+      notify('Duplicate failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleToggleToolPublish(tool: Tool) {
-    const nextPublished = !(tool.status === 'PUBLIC' && tool.isPublished);
-    const next = sortedTools.map((t) =>
-      t.id === tool.id
-        ? { ...t, isPublished: nextPublished, status: nextPublished ? ('PUBLIC' as const) : ('DRAFT' as const) }
-        : t
-    );
-    await saveAdminCmsState({
-      tools: next,
-      activityAction: nextPublished ? 'Published tool' : 'Moved tool to draft',
-      activityTarget: tool.name,
-    });
-    await onRefresh();
-    notify(nextPublished ? 'Tool published' : 'Moved to Draft', 'success');
+    try {
+      const nextPublished = !(tool.status === 'PUBLIC' && tool.isPublished);
+      const next = sortedTools.map((t) =>
+        t.id === tool.id
+          ? { ...t, isPublished: nextPublished, status: nextPublished ? ('PUBLIC' as const) : ('DRAFT' as const) }
+          : t
+      );
+      await saveAdminCmsState({
+        tools: next,
+        activityAction: nextPublished ? 'Published tool' : 'Moved tool to draft',
+        activityTarget: tool.name,
+      });
+      await onRefresh();
+      notify(nextPublished ? 'Tool published' : 'Moved to Draft', 'success');
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleToggleToolStock(tool: Tool) {
-    const nextStock = tool.inStock === false;
-    const next = sortedTools.map((t) => (t.id === tool.id ? { ...t, inStock: nextStock } : t));
-    await saveAdminCmsState({
-      tools: next,
-      activityAction: nextStock ? 'Marked tool In Stock' : 'Marked tool Out of Stock',
-      activityTarget: tool.name,
-    });
-    await onRefresh();
-    notify(nextStock ? 'Marked Available' : 'Marked Out of Stock', 'success');
+    try {
+      const nextStock = tool.inStock === false;
+      const next = sortedTools.map((t) => (t.id === tool.id ? { ...t, inStock: nextStock } : t));
+      await saveAdminCmsState({
+        tools: next,
+        activityAction: nextStock ? 'Marked tool In Stock' : 'Marked tool Out of Stock',
+        activityTarget: tool.name,
+      });
+      await onRefresh();
+      notify(nextStock ? 'Marked Available' : 'Marked Out of Stock', 'success');
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleMoveTool(index: number, dir: -1 | 1) {
     const swapIdx = index + dir;
     if (swapIdx < 0 || swapIdx >= filteredTools.length) return;
-    const a = filteredTools[index];
-    const b = filteredTools[swapIdx];
-    const next = sortedTools.map((t) => {
-      if (t.id === a.id) return { ...t, sortOrder: b.sortOrder ?? swapIdx + 1 };
-      if (t.id === b.id) return { ...t, sortOrder: a.sortOrder ?? index + 1 };
-      return t;
-    });
-    await saveAdminCmsState({ tools: next, activityAction: 'Reordered tools', activityTarget: a.name });
-    await onRefresh();
+    try {
+      const a = filteredTools[index];
+      const b = filteredTools[swapIdx];
+      const next = sortedTools.map((t) => {
+        if (t.id === a.id) return { ...t, sortOrder: b.sortOrder ?? swapIdx + 1 };
+        if (t.id === b.id) return { ...t, sortOrder: a.sortOrder ?? index + 1 };
+        return t;
+      });
+      await saveAdminCmsState({ tools: next, activityAction: 'Reordered tools', activityTarget: a.name });
+      await onRefresh();
+    } catch (err) {
+      notify('Reorder failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function confirmDeleteTool() {
@@ -412,6 +428,8 @@ export function CardsAndToolsModule({
       await onRefresh();
       setDeleteToolTarget(null);
       notify('Tool deleted', 'success');
+    } catch (err) {
+      notify('Delete failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -483,156 +501,192 @@ export function CardsAndToolsModule({
       setSvcModalOpen(false);
       notify(svcForm.id ? 'Service card updated' : 'Service card added', 'success');
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleToggleSvcPublish(item: ServiceCategoryCard) {
-    const next = sortedSvcCats.map((s) =>
-      s.id === item.id ? { ...s, isPublished: !s.isPublished } : s
-    );
-    await saveAdminCmsState({
-      serviceCategories: next,
-      activityAction: item.isPublished ? 'Set service card Draft' : 'Published service card',
-      activityTarget: item.title,
-    });
-    await onRefresh();
+    try {
+      const next = sortedSvcCats.map((s) =>
+        s.id === item.id ? { ...s, isPublished: !s.isPublished } : s
+      );
+      await saveAdminCmsState({
+        serviceCategories: next,
+        activityAction: item.isPublished ? 'Set service card Draft' : 'Published service card',
+        activityTarget: item.title,
+      });
+      await onRefresh();
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleToggleSvcStock(item: ServiceCategoryCard) {
-    const next = sortedSvcCats.map((s) =>
-      s.id === item.id ? { ...s, inStock: s.inStock === false } : s
-    );
-    await saveAdminCmsState({
-      serviceCategories: next,
-      activityAction: item.inStock === false ? 'Marked service In Stock' : 'Marked service Out of Stock',
-      activityTarget: item.title,
-    });
-    await onRefresh();
+    try {
+      const next = sortedSvcCats.map((s) =>
+        s.id === item.id ? { ...s, inStock: s.inStock === false } : s
+      );
+      await saveAdminCmsState({
+        serviceCategories: next,
+        activityAction: item.inStock === false ? 'Marked service In Stock' : 'Marked service Out of Stock',
+        activityTarget: item.title,
+      });
+      await onRefresh();
+    } catch (err) {
+      notify('Update failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleDuplicateSvc(item: ServiceCategoryCard) {
-    const copy: ServiceCategoryCard = {
-      ...item,
-      id: `svc-${Date.now()}`,
-      slug: `${item.slug}-copy-${Date.now().toString().slice(-3)}`,
-      title: `${item.title} (Copy)`,
-      isPublished: false,
-      sortOrder: sortedSvcCats.length + 1,
-    };
-    await saveAdminCmsState({
-      serviceCategories: [...sortedSvcCats, copy],
-      activityAction: 'Duplicated service card',
-      activityTarget: copy.title,
-    });
-    await onRefresh();
-    notify('Duplicated as Draft', 'success');
+    try {
+      const copy: ServiceCategoryCard = {
+        ...item,
+        id: `svc-${Date.now()}`,
+        slug: `${item.slug}-copy-${Date.now().toString().slice(-3)}`,
+        title: `${item.title} (Copy)`,
+        isPublished: false,
+        sortOrder: sortedSvcCats.length + 1,
+      };
+      await saveAdminCmsState({
+        serviceCategories: [...sortedSvcCats, copy],
+        activityAction: 'Duplicated service card',
+        activityTarget: copy.title,
+      });
+      await onRefresh();
+      notify('Duplicated as Draft', 'success');
+    } catch (err) {
+      notify('Duplicate failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleMoveSvc(index: number, dir: -1 | 1) {
     const swapIdx = index + dir;
     if (swapIdx < 0 || swapIdx >= sortedSvcCats.length) return;
-    const copy = [...sortedSvcCats];
-    const [moved] = copy.splice(index, 1);
-    copy.splice(swapIdx, 0, moved);
-    const reindexed = copy.map((s, i) => ({ ...s, sortOrder: i + 1 }));
-    await saveAdminCmsState({
-      serviceCategories: reindexed,
-      activityAction: 'Reordered service cards',
-      activityTarget: moved.title,
-    });
-    await onRefresh();
+    try {
+      const copy = [...sortedSvcCats];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(swapIdx, 0, moved);
+      const reindexed = copy.map((s, i) => ({ ...s, sortOrder: i + 1 }));
+      await saveAdminCmsState({
+        serviceCategories: reindexed,
+        activityAction: 'Reordered service cards',
+        activityTarget: moved.title,
+      });
+      await onRefresh();
+    } catch (err) {
+      notify('Reorder failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function confirmDeleteSvc() {
     if (!deleteSvcTarget) return;
-    const next = sortedSvcCats.filter((s) => s.id !== deleteSvcTarget.id);
-    await saveAdminCmsState({
-      serviceCategories: next,
-      activityAction: 'Deleted service card',
-      activityTarget: deleteSvcTarget.title,
-    });
-    await onRefresh();
-    setDeleteSvcTarget(null);
-    notify('Service category deleted', 'success');
+    try {
+      const next = sortedSvcCats.filter((s) => s.id !== deleteSvcTarget.id);
+      await saveAdminCmsState({
+        serviceCategories: next,
+        activityAction: 'Deleted service card',
+        activityTarget: deleteSvcTarget.title,
+      });
+      await onRefresh();
+      setDeleteSvcTarget(null);
+      notify('Service category deleted', 'success');
+    } catch (err) {
+      notify('Delete failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   // Categories & Files handlers
   async function handleAddCategory(e: React.FormEvent) {
     e.preventDefault();
     if (!catName.trim()) return;
-    const next: Category = {
-      id: `cat-${slugify(catName) || Date.now()}`,
-      name: catName.trim(),
-      slug: slugify(catName),
-      description: catDesc.trim(),
-      sortOrder: categories.length + 1,
-    };
-    await saveAdminCmsState({
-      categories: [...categories, next],
-      activityAction: 'Added category',
-      activityTarget: next.name,
-    });
-    setCatName('');
-    setCatDesc('');
-    await onRefresh();
-    notify('Category added', 'success');
+    try {
+      const next: Category = {
+        id: `cat-${slugify(catName) || Date.now()}`,
+        name: catName.trim(),
+        slug: slugify(catName),
+        description: catDesc.trim(),
+        sortOrder: categories.length + 1,
+      };
+      await saveAdminCmsState({
+        categories: [...categories, next],
+        activityAction: 'Added category',
+        activityTarget: next.name,
+      });
+      setCatName('');
+      setCatDesc('');
+      await onRefresh();
+      notify('Category added', 'success');
+    } catch (err) {
+      notify('Save failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function confirmDeleteCat() {
     if (!deleteCatTarget) return;
-    await saveAdminCmsState({
-      categories: categories.filter((c) => c.id !== deleteCatTarget.id),
-      activityAction: 'Deleted category',
-      activityTarget: deleteCatTarget.name,
-    });
-    setDeleteCatTarget(null);
-    await onRefresh();
-    notify('Category deleted', 'success');
+    try {
+      await saveAdminCmsState({
+        categories: categories.filter((c) => c.id !== deleteCatTarget.id),
+        activityAction: 'Deleted category',
+        activityTarget: deleteCatTarget.name,
+      });
+      setDeleteCatTarget(null);
+      await onRefresh();
+      notify('Category deleted', 'success');
+    } catch (err) {
+      notify('Delete failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function handleAddFile(e: React.FormEvent) {
     e.preventDefault();
     if (!fileName.trim()) return;
-    const sizeBytes = fileMode === 'inline_text' ? new Blob([fileContent]).size : 0;
-    const nextFile: ManagedFile = {
-      id: `file-${Date.now()}`,
-      fileName: fileName.trim(),
-      extension: fileExt,
-      mimeType: 'application/octet-stream',
-      sizeBytes,
-      sizeLabel: sizeBytes > 1024 ? `${(sizeBytes / 1024).toFixed(1)} KB` : `${sizeBytes || 1} B`,
-      version: fileVersion.trim() || '-',
-      visibility: 'PUBLIC',
-      storageType: fileMode,
-      downloadUrl: fileMode === 'external_url' ? fileUrl.trim() : undefined,
-      inlineContent: fileMode === 'inline_text' ? fileContent : undefined,
-      uploadedBy: 'admin',
-    };
-    await saveAdminCmsState({
-      files: [nextFile, ...files],
-      activityAction: 'Added managed file',
-      activityTarget: nextFile.fileName,
-    });
-    setFileName('');
-    setFileUrl('');
-    setFileContent('');
-    await onRefresh();
-    notify('File added', 'success');
+    try {
+      const sizeBytes = fileMode === 'inline_text' ? new Blob([fileContent]).size : 0;
+      const nextFile: ManagedFile = {
+        id: `file-${Date.now()}`,
+        fileName: fileName.trim(),
+        extension: fileExt,
+        mimeType: 'application/octet-stream',
+        sizeBytes,
+        sizeLabel: sizeBytes > 1024 ? `${(sizeBytes / 1024).toFixed(1)} KB` : `${sizeBytes || 1} B`,
+        version: fileVersion.trim() || '-',
+        visibility: 'PUBLIC',
+        storageType: fileMode,
+        downloadUrl: fileMode === 'external_url' ? fileUrl.trim() : undefined,
+        inlineContent: fileMode === 'inline_text' ? fileContent : undefined,
+        uploadedBy: 'admin',
+      };
+      await saveAdminCmsState({
+        files: [nextFile, ...files],
+        activityAction: 'Added managed file',
+        activityTarget: nextFile.fileName,
+      });
+      setFileName('');
+      setFileUrl('');
+      setFileContent('');
+      await onRefresh();
+      notify('File added', 'success');
+    } catch (err) {
+      notify('Save failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   async function confirmDeleteFile() {
     if (!deleteFileTarget) return;
-    await saveAdminCmsState({
-      files: files.filter((f) => f.id !== deleteFileTarget.id),
-      activityAction: 'Deleted managed file',
-      activityTarget: deleteFileTarget.fileName,
-    });
-    setDeleteFileTarget(null);
-    await onRefresh();
-    notify('File deleted', 'success');
+    try {
+      await saveAdminCmsState({
+        files: files.filter((f) => f.id !== deleteFileTarget.id),
+        activityAction: 'Deleted managed file',
+        activityTarget: deleteFileTarget.fileName,
+      });
+      setDeleteFileTarget(null);
+      await onRefresh();
+      notify('File deleted', 'success');
+    } catch (err) {
+      notify('Delete failed', 'error', formatCmsSaveError(err));
+    }
   }
 
   return (

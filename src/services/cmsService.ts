@@ -1,4 +1,4 @@
-import { auth } from '../firebase/config';
+import { auth, BOOTSTRAPPED_ADMIN_EMAIL } from '../firebase/config';
 import type {
   CmsStateSnapshot,
   OrderStatus,
@@ -23,6 +23,29 @@ import {
   updateContactMessageStatus,
   updateOrderStatusAtomic,
 } from './firestoreService';
+
+export function formatCmsSaveError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'Unknown error');
+  if (raw.startsWith('{') && raw.includes('"operationType"')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+      const inner = parsed.error || raw;
+      if (inner.includes('Missing or insufficient permissions') || inner.includes('permission-denied')) {
+        return `Firebase অনুমতি পাওয়া যায়নি (${parsed.path || 'Firestore'})। অনুগ্রহ করে অনুমোদিত Admin Google (${BOOTSTRAPPED_ADMIN_EMAIL}) দিয়ে সাইন-ইন করুন।`;
+      }
+      if (inner.includes('offline') || inner.includes('unavailable')) {
+        return 'Firebase সার্ভারে সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
+      }
+      return inner;
+    } catch {
+      // Fall through
+    }
+  }
+  if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
+    return `Firebase অনুমতি পাওয়া যায়নি। অনুমোদিত Admin Google (${BOOTSTRAPPED_ADMIN_EMAIL}) দিয়ে সাইন-ইন করুন।`;
+  }
+  return raw;
+}
 
 const STATIC_ADMIN_SESSION_KEY = 'lala_hub_static_admin_v1';
 const STATIC_PASSCODE_KEY = 'lala_hub_static_pass_v1';
@@ -161,87 +184,55 @@ export async function saveAdminCmsState(
     activityTarget?: string;
   }
 ): Promise<{ data: CmsStateSnapshot; isLocalFallback: boolean }> {
-  let savedToCloud = false;
-  let savedToExpress = false;
-
-  const fallbackBaseline = memorySnapshot || getEmptyCmsSnapshot();
-
-  // 1. Primary cloud persistence via Firebase Firestore when Firebase Admin is signed in
-  if (auth.currentUser) {
-    await saveCmsSnapshotToFirestore(patch, fallbackBaseline);
-    savedToCloud = true;
-  }
-
-  // 2. Mirror to local Express backend when running in Node server
-  let expressData: CmsStateSnapshot | null = null;
-  try {
-    const res = await fetch('/api/admin/state', {
-      method: 'PUT',
-      credentials: 'include',
-      headers: buildAuthHeaders(),
-      body: JSON.stringify(patch),
-    });
-    if (res.ok && isJsonResponse(res)) {
-      expressData = (await res.json()) as CmsStateSnapshot;
-      savedToExpress = true;
-    } else if (res.status === 401 && !savedToCloud) {
-      throw new Error('Admin session expired. Please log in again.');
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('session expired')) {
-      throw err;
-    }
-  }
-
-  if (!savedToCloud && !savedToExpress) {
+  if (!auth.currentUser) {
     throw new Error(
-      'Firebase-এ স্থায়ীভাবে সেভ করতে Admin Google অ্যাকাউন্ট দিয়ে লগইন করুন।'
+      'Firebase-এ লাইভ সেভ করতে প্রথমে উপরে থাকা "Sign In with Google" বাটনে ক্লিক করে Admin Google অ্যাকাউন্ট দিয়ে লগইন করুন।'
     );
   }
 
+  const fallbackBaseline = memorySnapshot || getEmptyCmsSnapshot();
+
+  // 1. Strict primary cloud persistence via Firebase Firestore (throws if rejected)
+  await saveCmsSnapshotToFirestore(patch, fallbackBaseline);
+
+  // 2. Best-effort mirror to local Express store in dev/Node preview (non-blocking)
+  void fetch('/api/admin/state', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify(patch),
+  }).catch(() => {});
+
   const base = memorySnapshot || getEmptyCmsSnapshot();
-  const merged = expressData
-    ? mergeWithBaseSettings(base, expressData)
-    : mergeWithBaseSettings(base, patch);
+  const merged = mergeWithBaseSettings(base, patch);
 
   memorySnapshot = merged;
-  lastLoadUsedFallback = !savedToCloud;
+  lastLoadUsedFallback = false;
   emitCmsUpdated(merged.settings);
-  return { data: merged, isLocalFallback: !savedToCloud };
+  return { data: merged, isLocalFallback: false };
 }
 
 export async function importCmsBackup(
   payload: Partial<CmsStateSnapshot>
 ): Promise<CmsStateSnapshot> {
-  const base = memorySnapshot || getEmptyCmsSnapshot();
-  let savedToCloud = false;
-  if (auth.currentUser) {
-    await saveCmsSnapshotToFirestore(payload, base);
-    savedToCloud = true;
-  }
-  try {
-    const res = await fetch('/api/admin/import', {
-      method: 'POST',
-      credentials: 'include',
-      headers: buildAuthHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (res.ok && isJsonResponse(res)) {
-      const data = mergeWithBaseSettings(base, (await res.json()) as CmsStateSnapshot);
-      memorySnapshot = data;
-      emitCmsUpdated(data.settings);
-      return data;
-    }
-  } catch {
-    // Express unavailable on static host
-  }
-  if (!savedToCloud) {
+  if (!auth.currentUser) {
     throw new Error(
-      'Firebase-এ ব্যাকআপ ইমপোর্ট করতে Google Admin দিয়ে লগইন করুন।'
+      'Firebase-এ ব্যাকআপ ইমপোর্ট করতে প্রথমে Google Admin দিয়ে লগইন করুন।'
     );
   }
+  const base = memorySnapshot || getEmptyCmsSnapshot();
+  await saveCmsSnapshotToFirestore(payload, base);
+
+  void fetch('/api/admin/import', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify(payload),
+  }).catch(() => {});
+
   const merged = mergeWithBaseSettings(base, payload);
   memorySnapshot = merged;
+  lastLoadUsedFallback = false;
   emitCmsUpdated(merged.settings);
   return merged;
 }
@@ -541,45 +532,38 @@ export async function updateAdminOrderStatus(params: {
   internalNotes?: string;
   publicNote?: string;
 }): Promise<void> {
-  let updatedCloud = false;
-  if (auth.currentUser && params.orderCode) {
-    await updateOrderStatusAtomic({
-      orderId: params.orderId,
-      orderCode: params.orderCode,
+  if (!auth.currentUser) {
+    throw new Error('Firebase-এ অর্ডার আপডেট করতে Google Admin দিয়ে লগইন করুন।');
+  }
+  await updateOrderStatusAtomic({
+    orderId: params.orderId,
+    orderCode: params.orderCode || '',
+    status: params.status,
+    internalNotes: params.internalNotes,
+    publicNote: params.publicNote,
+  });
+
+  void fetch(`/api/admin/orders/${encodeURIComponent(params.orderId)}`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+    body: JSON.stringify({
       status: params.status,
       internalNotes: params.internalNotes,
       publicNote: params.publicNote,
-    });
-    updatedCloud = true;
-  }
-  try {
-    const res = await fetch(`/api/admin/orders/${encodeURIComponent(params.orderId)}`, {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: buildAuthHeaders(),
-      body: JSON.stringify({
-        status: params.status,
-        internalNotes: params.internalNotes,
-        publicNote: params.publicNote,
-      }),
-    });
-    if (!res.ok && !updatedCloud) {
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(body.error || 'Failed to update order.');
-    }
-  } catch (err) {
-    if (!updatedCloud) throw err;
-  }
+    }),
+  }).catch(() => {});
 }
 
 export async function updateAdminMessageStatus(
   messageId: string,
   status: 'unread' | 'read' | 'replied'
 ): Promise<void> {
-  if (auth.currentUser) {
-    await updateContactMessageStatus(messageId, status).catch(() => {});
+  if (!auth.currentUser) {
+    throw new Error('Firebase-এ মেসেজ আপডেট করতে Google Admin দিয়ে লগইন করুন।');
   }
-  await fetch(`/api/admin/messages/${encodeURIComponent(messageId)}`, {
+  await updateContactMessageStatus(messageId, status);
+  void fetch(`/api/admin/messages/${encodeURIComponent(messageId)}`, {
     method: 'PATCH',
     credentials: 'include',
     headers: buildAuthHeaders(),
@@ -588,10 +572,11 @@ export async function updateAdminMessageStatus(
 }
 
 export async function deleteAdminMessage(messageId: string): Promise<void> {
-  if (auth.currentUser) {
-    await deleteContactMessage(messageId).catch(() => {});
+  if (!auth.currentUser) {
+    throw new Error('Firebase থেকে মেসেজ ডিলিট করতে Google Admin দিয়ে লগইন করুন।');
   }
-  await fetch(`/api/admin/messages/${encodeURIComponent(messageId)}`, {
+  await deleteContactMessage(messageId);
+  void fetch(`/api/admin/messages/${encodeURIComponent(messageId)}`, {
     method: 'DELETE',
     credentials: 'include',
     headers: buildAuthHeaders(),
@@ -599,10 +584,9 @@ export async function deleteAdminMessage(messageId: string): Promise<void> {
 }
 
 export async function markAdminNotificationRead(id: string): Promise<void> {
-  if (auth.currentUser) {
-    await markNotificationRead(id).catch(() => {});
-  }
-  await fetch(`/api/admin/notifications/${encodeURIComponent(id)}/read`, {
+  if (!auth.currentUser) return;
+  await markNotificationRead(id);
+  void fetch(`/api/admin/notifications/${encodeURIComponent(id)}/read`, {
     method: 'PATCH',
     credentials: 'include',
     headers: buildAuthHeaders(),

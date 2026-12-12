@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, RotateCcw, Save, Upload } from 'lucide-react';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { useToast } from '../../components/Toast';
-import { importCmsBackup, saveAdminCmsState } from '../../services/cmsService';
+import { formatCmsSaveError, importCmsBackup, saveAdminCmsState } from '../../services/cmsService';
 import type { BottomNavTabConfig, CmsStateSnapshot, WebsitePublicSettings } from '../../types';
 
 const ACCENT_PRESETS = ['#12B83B', '#2563EB', '#059669', '#D97706', '#DC2626', '#7C3AED'];
@@ -56,7 +56,7 @@ export function SiteSettingsModule({
       await onRefresh();
       notify('Site settings saved', 'success', 'Changes are live across all devices.');
     } catch (err) {
-      notify('Save failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Save failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -80,7 +80,7 @@ export function SiteSettingsModule({
         `Live app version bumped to v${nextVersion}. Visitors will see "New update available".`
       );
     } catch (err) {
-      notify('Update alert failed', 'error', err instanceof Error ? err.message : undefined);
+      notify('Update alert failed', 'error', formatCmsSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -115,7 +115,7 @@ export function SiteSettingsModule({
       await onRefresh();
       notify('Backup restored', 'success', 'Catalog, settings, and banners updated.');
     } catch (err) {
-      notify('Import failed', 'error', err instanceof Error ? err.message : 'Invalid JSON backup.');
+      notify('Import failed', 'error', formatCmsSaveError(err));
     } finally {
       setImporting(false);
     }

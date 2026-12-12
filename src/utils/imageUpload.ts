@@ -166,6 +166,8 @@ export async function compressAndUploadImage(
       { maxW: 720, q: 0.62 },
       { maxW: 540, q: 0.52 },
       { maxW: 420, q: 0.45 },
+      { maxW: 320, q: 0.36 },
+      { maxW: 240, q: 0.3 },
     ];
     for (const pass of passes) {
       const next = compressRaster(loadedImg, pass.maxW, pass.q);

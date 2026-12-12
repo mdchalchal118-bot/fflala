@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   increment,
   limit,
@@ -47,9 +48,25 @@ import {
 } from '../utils/validation';
 import {
   DEFAULT_BACKGROUND_MUSIC,
+  DEFAULT_BANNER_SETTINGS,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
 } from './seedData';
+
+export async function verifyFirebaseLiveConnection(): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  error?: string;
+}> {
+  const started = Date.now();
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return { ok: true, latencyMs: Date.now() - started };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { ok: false, latencyMs: Date.now() - started, error: msg };
+  }
+}
 
 // -----------------------------------------------------------------------------
 // Categories
@@ -715,17 +732,19 @@ export async function updateOrderStatusAtomic(params: {
       updatedAt: now,
     });
 
-    const trackerRef = doc(db, 'order_trackers', params.orderCode);
-    const trackerSnap = await getDoc(trackerRef);
-    if (trackerSnap.exists()) {
-      batch.update(trackerRef, {
-        status: params.status,
-        publicNote: sanitizeString(
-          params.publicNote || `Status updated to ${params.status}.`,
-          300
-        ),
-        updatedAt: now,
-      });
+    if (params.orderCode) {
+      const trackerRef = doc(db, 'order_trackers', params.orderCode);
+      const trackerSnap = await getDoc(trackerRef);
+      if (trackerSnap.exists()) {
+        batch.update(trackerRef, {
+          status: params.status,
+          publicNote: sanitizeString(
+            params.publicNote || `Status updated to ${params.status}.`,
+            300
+          ),
+          updatedAt: now,
+        });
+      }
     }
 
     await batch.commit();
@@ -1064,6 +1083,93 @@ export async function fetchFullAdminSnapshotFromFirestore(): Promise<CmsStateSna
   };
 }
 
+export async function fetchPublicSnapshotFromFirestore(): Promise<CmsStateSnapshot> {
+  const [
+    settingsSnap,
+    paymentsSnap,
+    bannersSnap,
+    categoriesSnap,
+    toolsSnap,
+    filesSnap,
+    serviceCatsSnap,
+    topupsSnap,
+    glorySnap,
+  ] = await Promise.all([
+    getDoc(doc(db, 'website_settings', 'public')),
+    getDoc(doc(db, 'website_settings', 'payments')),
+    getDocs(query(collection(db, 'banners'), where('active', '==', true), limit(50))),
+    getDocs(query(collection(db, 'categories'), limit(50))),
+    getDocs(
+      query(
+        collection(db, 'tools'),
+        where('status', '==', 'PUBLIC'),
+        where('isPublished', '==', true),
+        limit(60)
+      )
+    ),
+    getDocs(query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100))),
+    getDocs(query(collection(db, 'service_categories'), where('isPublished', '==', true), limit(40))),
+    getDocs(query(collection(db, 'topup_products'), where('isEnabled', '==', true), limit(100))),
+    getDocs(query(collection(db, 'glory_packages'), where('isEnabled', '==', true), limit(100))),
+  ]);
+
+  const rawSettings = settingsSnap.exists()
+    ? (settingsSnap.data() as WebsitePublicSettings)
+    : null;
+  const settings: WebsitePublicSettings = {
+    ...DEFAULT_PUBLIC_SETTINGS,
+    ...(rawSettings || {}),
+    bannerSettings: {
+      ...DEFAULT_BANNER_SETTINGS,
+      ...(rawSettings?.bannerSettings || {}),
+    },
+    announcementBar: {
+      ...DEFAULT_PUBLIC_SETTINGS.announcementBar!,
+      ...(rawSettings?.announcementBar || {}),
+    },
+    maintenanceMode: {
+      ...DEFAULT_PUBLIC_SETTINGS.maintenanceMode!,
+      ...(rawSettings?.maintenanceMode || {}),
+    },
+    backgroundMusic: {
+      ...DEFAULT_BACKGROUND_MUSIC,
+      ...(rawSettings?.backgroundMusic || {}),
+    },
+  };
+  const paymentSettings: PaymentSettings = paymentsSnap.exists()
+    ? { ...DEFAULT_PAYMENT_SETTINGS, ...(paymentsSnap.data() as PaymentSettings) }
+    : DEFAULT_PAYMENT_SETTINGS;
+
+  return {
+    settings,
+    paymentSettings,
+    banners: bannersSnap.docs
+      .map((d) => d.data() as BannerSlideItem)
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+    categories: categoriesSnap.docs
+      .map((d) => d.data() as Category)
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+    tools: toolsSnap.docs
+      .map((d) => d.data() as Tool)
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+    files: filesSnap.docs.map((d) => d.data() as ManagedFile),
+    serviceCategories: serviceCatsSnap.docs
+      .map((d) => d.data() as ServiceCategoryCard)
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+    topupProducts: topupsSnap.docs
+      .map((d) => d.data() as TopupProduct)
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+    gloryPackages: glorySnap.docs
+      .map((d) => d.data() as GloryPackage)
+      .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+    orders: [],
+    orderTrackers: {},
+    messages: [],
+    notifications: [],
+    activityLog: [],
+  };
+}
+
 function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
@@ -1074,52 +1180,87 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
   return out;
 }
 
+function assertInlineImageUnderCap(value: string | undefined, label: string): string {
+  const clean = (value || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('data:image/') && clean.length > 150000) {
+    throw new Error(
+      `${label} ছবির সাইজ ১৫০ KB-এর বেশি হয়েছে। অনুগ্রহ করে ছোট ছবি আপলোড করুন অথবা image URL দিন।`
+    );
+  }
+  return sanitizeString(clean, 150000);
+}
+
+function normalizeBackgroundMusicForRule(
+  raw?: WebsitePublicSettings['backgroundMusic']
+) {
+  const src = raw || DEFAULT_BACKGROUND_MUSIC;
+  return {
+    enabled: Boolean(src.enabled),
+    audioUrl: sanitizeString(String(src.audioUrl || ''), 1500),
+    fileName: sanitizeString(String(src.fileName || ''), 200),
+    volume: Number.isFinite(Number(src.volume))
+      ? Math.max(0, Math.min(100, Math.round(Number(src.volume))))
+      : 45,
+  };
+}
+
 async function syncCollectionToFirestore<T extends { id: string }>(
   collectionName: string,
   items: T[],
   mapPayload: (item: T, existingData?: Record<string, unknown>) => Record<string, unknown>
 ): Promise<void> {
-  const existingSnap = await getDocs(collection(db, collectionName));
-  const existingDocs = new Map<string, Record<string, unknown>>();
-  existingSnap.forEach((d) => {
-    existingDocs.set(d.id, d.data() as Record<string, unknown>);
-  });
-
-  const targetIds = new Set<string>();
-  const ops: Array<{ type: 'set'; id: string; data: Record<string, unknown> } | { type: 'delete'; id: string }> = [];
-
-  for (const item of items) {
-    const id = sanitizeId(item.id);
-    if (!id) continue;
-    targetIds.add(id);
-    const prevDoc = existingDocs.get(id);
-    const payload = stripUndefined({
-      ...mapPayload(item, prevDoc),
-      id,
-      createdAt: prevDoc?.createdAt || serverTimestamp(),
-      updatedAt: serverTimestamp(),
+  try {
+    const existingSnap = await getDocs(collection(db, collectionName));
+    const existingDocs = new Map<string, Record<string, unknown>>();
+    existingSnap.forEach((d) => {
+      existingDocs.set(d.id, d.data() as Record<string, unknown>);
     });
-    ops.push({ type: 'set', id, data: payload });
-  }
 
-  for (const existingId of existingDocs.keys()) {
-    if (!targetIds.has(existingId)) {
-      ops.push({ type: 'delete', id: existingId });
+    const targetIds = new Set<string>();
+    const ops: Array<{ type: 'set'; id: string; data: Record<string, unknown> } | { type: 'delete'; id: string }> = [];
+
+    for (const item of items) {
+      const id = sanitizeId(item.id);
+      if (!id) continue;
+      targetIds.add(id);
+      const prevDoc = existingDocs.get(id);
+      const payload = stripUndefined({
+        ...mapPayload(item, prevDoc),
+        id,
+        createdAt: prevDoc?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      ops.push({ type: 'set', id, data: payload });
     }
-  }
 
-  for (let i = 0; i < ops.length; i += 380) {
-    const chunk = ops.slice(i, i + 380);
-    const batch = writeBatch(db);
-    for (const op of chunk) {
-      const docRef = doc(db, collectionName, op.id);
-      if (op.type === 'set') {
-        batch.set(docRef, op.data);
-      } else {
-        batch.delete(docRef);
+    for (const existingId of existingDocs.keys()) {
+      if (!targetIds.has(existingId)) {
+        ops.push({ type: 'delete', id: existingId });
       }
     }
-    await batch.commit();
+
+    for (let i = 0; i < ops.length; i += 380) {
+      const chunk = ops.slice(i, i + 380);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const docRef = doc(db, collectionName, op.id);
+        if (op.type === 'set') {
+          batch.set(docRef, op.data);
+        } else {
+          batch.delete(docRef);
+        }
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('ছবির সাইজ')) {
+      throw error;
+    }
+    if (error instanceof Error && error.message.includes('ব্যানারে')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, collectionName);
   }
 }
 
@@ -1128,7 +1269,10 @@ export async function saveCmsSnapshotToFirestore(
   fallbackSnapshot?: CmsStateSnapshot
 ): Promise<void> {
   if (!auth.currentUser) {
-    throw new Error('Firebase Admin sign-in is required to sync live changes.');
+    throw new Error('Firebase-এ সেভ করতে প্রথমে Google Admin দিয়ে সাইন-ইন করুন।');
+  }
+  if (!auth.currentUser.emailVerified) {
+    throw new Error('আপনার Google অ্যাকাউন্টের email verified নয়। অনুমোদিত Admin অ্যাকাউন্ট ব্যবহার করুন।');
   }
 
   const now = serverTimestamp();
@@ -1140,62 +1284,99 @@ export async function saveCmsSnapshotToFirestore(
   const wasInitialized = Boolean(existingPublicData?.catalogInitialized);
 
   if (patch.settings) {
+    const mergedMusic = normalizeBackgroundMusicForRule(
+      patch.settings.backgroundMusic || existingPublicData?.backgroundMusic
+    );
+    const mergedBannerSettings = {
+      ...DEFAULT_BANNER_SETTINGS,
+      ...(existingPublicData?.bannerSettings || {}),
+      ...(patch.settings.bannerSettings || {}),
+    };
     const cleanSettings = stripUndefined({
       ...DEFAULT_PUBLIC_SETTINGS,
       ...(existingPublicData || {}),
       ...patch.settings,
+      siteLogoUrl: assertInlineImageUnderCap(patch.settings.siteLogoUrl, 'Site Logo'),
+      faviconUrl: assertInlineImageUnderCap(patch.settings.faviconUrl, 'Site Favicon'),
+      bannerSettings: mergedBannerSettings,
+      backgroundMusic: mergedMusic,
       id: 'public',
       catalogInitialized: true,
       updatedAt: now,
     });
-    await setDoc(publicSettingsRef, cleanSettings);
+    try {
+      await setDoc(publicSettingsRef, cleanSettings);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'website_settings/public');
+    }
   } else if (!wasInitialized) {
+    const mergedMusic = normalizeBackgroundMusicForRule(
+      fallbackSnapshot?.settings?.backgroundMusic || existingPublicData?.backgroundMusic
+    );
     const cleanSettings = stripUndefined({
       ...DEFAULT_PUBLIC_SETTINGS,
       ...(fallbackSnapshot?.settings || {}),
       ...(existingPublicData || {}),
+      backgroundMusic: mergedMusic,
       id: 'public',
       catalogInitialized: true,
       updatedAt: now,
     });
-    await setDoc(publicSettingsRef, cleanSettings);
+    try {
+      await setDoc(publicSettingsRef, cleanSettings);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'website_settings/public');
+    }
   }
 
   if (patch.paymentSettings) {
-    await setDoc(
-      doc(db, 'website_settings', 'payments'),
-      stripUndefined({
-        ...DEFAULT_PAYMENT_SETTINGS,
-        ...patch.paymentSettings,
-        id: 'payments',
-        updatedAt: now,
-      })
-    );
+    try {
+      await setDoc(
+        doc(db, 'website_settings', 'payments'),
+        stripUndefined({
+          ...DEFAULT_PAYMENT_SETTINGS,
+          ...patch.paymentSettings,
+          id: 'payments',
+          updatedAt: now,
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'website_settings/payments');
+    }
   }
 
-  const mapBanner = (b: BannerSlideItem) => ({
-    mediaType: b.mediaType === 'video' ? 'video' : 'image',
-    image: sanitizeString(b.image || '', 150000),
-    videoUrl: sanitizeString(b.videoUrl || '', 2000),
-    title: sanitizeString(b.title || '', 120),
-    subtitle: sanitizeString(b.subtitle || '', 240),
-    buttonText: sanitizeString(b.buttonText || '', 40),
-    link: sanitizeString(b.link || '', 600),
-    page: b.page || 'both',
-    active: Boolean(b.active),
-    sortOrder: Number(b.sortOrder) || 0,
-  });
+  const mapBanner = (b: BannerSlideItem) => {
+    const cleanImage = assertInlineImageUnderCap(b.image, `ব্যানার "${b.title || b.id}"`);
+    const cleanVideoUrl = sanitizeString(b.videoUrl || '', 2000);
+    if (!cleanImage && !cleanVideoUrl) {
+      throw new Error(
+        `ব্যানারে (${b.title || b.id}) অবশ্যই একটি ছবি অথবা ভিডিও লিঙ্ক থাকতে হবে।`
+      );
+    }
+    return {
+      mediaType: b.mediaType === 'video' ? 'video' : 'image',
+      image: cleanImage,
+      videoUrl: cleanVideoUrl,
+      title: sanitizeString(b.title || '', 120),
+      subtitle: sanitizeString(b.subtitle || '', 240),
+      buttonText: sanitizeString(b.buttonText || '', 40),
+      link: sanitizeString(b.link || '', 600),
+      page: b.page || 'both',
+      active: Boolean(b.active),
+      sortOrder: Number(b.sortOrder) || 0,
+    };
+  };
 
   const mapCategory = (c: Category) => ({
-    name: sanitizeString(c.name, 60),
-    slug: slugify(c.slug || c.name),
+    name: sanitizeString(c.name || 'Category', 60) || 'Category',
+    slug: slugify(c.slug || c.name || c.id).slice(0, 80).replace(/-+$/, '') || 'category',
     description: sanitizeString(c.description || '', 300),
     sortOrder: Number(c.sortOrder) || 0,
   });
 
   const mapTool = (t: Tool) => ({
-    name: sanitizeString(t.name, 120),
-    slug: slugify(t.slug || t.name) || sanitizeId(t.id),
+    name: sanitizeString(t.name || 'Untitled', 120) || 'Untitled',
+    slug: slugify(t.slug || t.name || t.id) || sanitizeId(t.id),
     shortDescription: sanitizeString(t.shortDescription || '', 260),
     description: sanitizeString(t.description || '', 8000),
     features: (t.features || []).map((f) => sanitizeString(f, 200)).filter(Boolean).slice(0, 15),
@@ -1206,7 +1387,7 @@ export async function saveCmsSnapshotToFirestore(
     releaseDate: sanitizeString(t.releaseDate || '', 32),
     fileSize: sanitizeString(t.fileSize || '', 32),
     fileFormat: sanitizeString(t.fileFormat || '', 24),
-    thumbnailUrl: sanitizeString(t.thumbnailUrl || '', 150000),
+    thumbnailUrl: assertInlineImageUnderCap(t.thumbnailUrl, `কার্ড "${t.name}"`),
     screenshots: (t.screenshots || []).map((s) => sanitizeString(s, 600)).filter(Boolean).slice(0, 8),
     downloadFileId: sanitizeString(t.downloadFileId || '', 128),
     downloadUrl: sanitizeString(t.downloadUrl || '', 1000),
@@ -1224,7 +1405,7 @@ export async function saveCmsSnapshotToFirestore(
   });
 
   const mapManagedFile = (f: ManagedFile, existing?: Record<string, unknown>) => ({
-    fileName: sanitizeString(f.fileName, 180),
+    fileName: sanitizeString(f.fileName || 'file', 180) || 'file',
     extension: f.extension,
     mimeType: sanitizeString(f.mimeType || 'application/octet-stream', 120),
     sizeBytes: Math.max(0, Number(f.sizeBytes) || 0),
@@ -1246,13 +1427,13 @@ export async function saveCmsSnapshotToFirestore(
   });
 
   const mapServiceCategory = (s: ServiceCategoryCard) => ({
-    slug: slugify(s.slug || s.title),
-    title: sanitizeString(s.title, 120),
-    subtitle: sanitizeString(s.subtitle, 300),
-    categoryLabel: sanitizeString(s.categoryLabel || 'Service', 60),
+    slug: slugify(s.slug || s.title || s.id).slice(0, 80).replace(/-+$/, '') || 'service',
+    title: sanitizeString(s.title || 'Service', 120) || 'Service',
+    subtitle: sanitizeString(s.subtitle || '', 300),
+    categoryLabel: sanitizeString(s.categoryLabel || 'Service', 60) || 'Service',
     fromPriceText: sanitizeString(s.fromPriceText || '', 40),
     badgeText: sanitizeString(s.badgeText || '', 40),
-    imageUrl: sanitizeString(s.imageUrl, 150000),
+    imageUrl: assertInlineImageUnderCap(s.imageUrl, `সার্ভিস কার্ড "${s.title}"`),
     buttonText: sanitizeString(s.buttonText || '', 40),
     detailsLink: sanitizeString(s.detailsLink || '', 600),
     kind: s.kind || 'custom',
@@ -1263,30 +1444,32 @@ export async function saveCmsSnapshotToFirestore(
   });
 
   const mapTopupProduct = (p: TopupProduct) => ({
-    name: sanitizeString(p.name, 120),
+    name: sanitizeString(p.name || 'Package', 120) || 'Package',
     productType: p.productType || 'DIAMOND_TOPUP',
     serviceCategoryId: sanitizeString(p.serviceCategoryId || 'diamond', 80),
     diamondAmount: Math.max(0, Number(p.diamondAmount) || 0),
     bonusText: sanitizeString(p.bonusText || '', 120),
-    description: sanitizeString(p.description, 1000),
+    description:
+      sanitizeString((p.description || '').trim() || p.name || '-', 1000) || '-',
     price: Math.max(0, Number(p.price) || 0),
     ...(p.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(p.oldPrice) || 0) } : {}),
     discountBadge: sanitizeString(p.discountBadge || '', 32),
     buttonText: sanitizeString(p.buttonText || '', 40),
     purchaseLink: sanitizeString(p.purchaseLink || '', 600),
-    currency: sanitizeString(p.currency || 'BDT', 12),
-    imageUrl: sanitizeString(p.imageUrl || '', 150000),
+    currency: sanitizeString(p.currency || 'BDT', 12) || 'BDT',
+    imageUrl: assertInlineImageUnderCap(p.imageUrl, `প্যাকেজ "${p.name}"`),
     isEnabled: Boolean(p.isEnabled),
     inStock: Boolean(p.inStock),
     sortOrder: Number(p.sortOrder) || 0,
   });
 
   const mapGloryPackage = (g: GloryPackage) => ({
-    name: sanitizeString(g.name, 120),
+    name: sanitizeString(g.name || 'Package', 120) || 'Package',
     serviceCategoryId: sanitizeString(g.serviceCategoryId || 'glory-bot', 80),
-    gloryTarget: sanitizeString(g.gloryTarget || '+10,000', 80),
-    estimatedTime: sanitizeString(g.estimatedTime || '12-24 Hours', 80),
-    description: sanitizeString(g.description, 1500),
+    gloryTarget: sanitizeString(g.gloryTarget || '+10,000', 80) || '+10,000',
+    estimatedTime: sanitizeString(g.estimatedTime || '12-24 Hours', 80) || '12-24 Hours',
+    description:
+      sanitizeString((g.description || '').trim() || g.name || '-', 1500) || '-',
     features: (g.features || []).map((f) => sanitizeString(f, 180)).filter(Boolean).slice(0, 10),
     requirements: sanitizeString(g.requirements || '', 500),
     price: Math.max(0, Number(g.price) || 0),
@@ -1294,13 +1477,12 @@ export async function saveCmsSnapshotToFirestore(
     discountBadge: sanitizeString(g.discountBadge || '', 32),
     buttonText: sanitizeString(g.buttonText || '', 40),
     purchaseLink: sanitizeString(g.purchaseLink || '', 600),
-    currency: sanitizeString(g.currency || 'BDT', 12),
-    imageUrl: sanitizeString(g.imageUrl || '', 150000),
+    currency: sanitizeString(g.currency || 'BDT', 12) || 'BDT',
+    imageUrl: assertInlineImageUnderCap(g.imageUrl, `প্যাকেজ "${g.name}"`),
     isEnabled: Boolean(g.isEnabled),
     inStock: Boolean(g.inStock),
     sortOrder: Number(g.sortOrder) || 0,
   });
-
 
   if (Array.isArray(patch.banners)) {
     await syncCollectionToFirestore('banners', patch.banners, mapBanner);
