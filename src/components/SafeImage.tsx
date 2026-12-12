@@ -5,18 +5,33 @@ interface SafeImageProps {
   src?: string;
   alt: string;
   className?: string;
+  style?: React.CSSProperties;
+  eager?: boolean;
   fallbackLabel?: string;
+  onImageDimensions?: (dims: { width: number; height: number }) => void;
 }
 
-export function SafeImage({ src, alt, className = '', fallbackLabel }: SafeImageProps) {
+export function SafeImage({
+  src,
+  alt,
+  className = '',
+  style,
+  eager = false,
+  fallbackLabel,
+  onImageDimensions,
+}: SafeImageProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const onDimensionsRef = useRef(onImageDimensions);
+  onDimensionsRef.current = onImageDimensions;
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
       setLoaded(true);
+      onDimensionsRef.current?.({ width: img.naturalWidth, height: img.naturalHeight });
     } else {
       setLoaded(false);
     }
@@ -48,9 +63,17 @@ export function SafeImage({ src, alt, className = '', fallbackLabel }: SafeImage
         src={src}
         alt={alt}
         referrerPolicy="no-referrer"
-        loading="lazy"
-        decoding="async"
-        onLoad={() => setLoaded(true)}
+        loading={eager ? 'eager' : 'lazy'}
+        decoding={eager ? 'sync' : 'async'}
+        fetchPriority={eager ? 'high' : undefined}
+        style={style}
+        onLoad={(e) => {
+          setLoaded(true);
+          const target = e.currentTarget;
+          if (target.naturalWidth > 0 && target.naturalHeight > 0) {
+            onImageDimensions?.({ width: target.naturalWidth, height: target.naturalHeight });
+          }
+        }}
         onError={() => {
           setFailed(true);
           setLoaded(true);

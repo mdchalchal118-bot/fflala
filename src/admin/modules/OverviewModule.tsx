@@ -67,8 +67,8 @@ export function OverviewModule({
 
   const shortcuts: { label: string; desc: string; section: AdminSection; icon: typeof Layers }[] = [
     { label: 'Manage Banners', desc: 'Upload slider banners & speed', section: 'banners', icon: Layers },
-    { label: 'Tools & Cards', desc: 'Add/edit tool & category cards', section: 'cards', icon: ShoppingBag },
-    { label: 'Services & Packages', desc: 'Prices, discounts & bulk actions', section: 'services', icon: Gem },
+    { label: 'Tools & Cards', desc: 'Add/edit tool cards & download files', section: 'cards', icon: ShoppingBag },
+    { label: 'Services & Packages', desc: 'Main service cards (Public/Private) & packages', section: 'services', icon: Gem },
     { label: `Orders (${pendingOrders} pending)`, desc: 'Review payments & statuses', section: 'orders', icon: PackageCheck },
   ];
 

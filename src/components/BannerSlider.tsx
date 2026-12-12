@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, ChevronLeft, ChevronRight, Film, Volume2, VolumeX } from 'lucide-react';
@@ -48,7 +48,7 @@ export function extractYouTubeVideoId(rawUrl?: string): string | null {
 }
 
 function resolveFitClass(fit?: BannerObjectFit): string {
-  if (fit === 'contain') return 'object-contain';
+  if (fit === 'smart' || fit === 'contain') return 'object-contain';
   if (fit === 'fill') return 'object-fill';
   return 'object-cover';
 }
@@ -66,6 +66,7 @@ export function BannerSlider({
   const [isInView, setIsInView] = useState(true);
   const [videoLoaded, setVideoLoaded] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [ratiosByUrl, setRatiosByUrl] = useState<Record<string, number>>({});
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -78,6 +79,30 @@ export function BannerSlider({
 
   const isVideoSlide = Boolean(current?.mediaType === 'video' && current?.videoUrl?.trim());
   const youtubeId = isVideoSlide ? extractYouTubeVideoId(current?.videoUrl) : null;
+  const activeMediaKey = isVideoSlide
+    ? current?.videoUrl?.trim() || current?.image?.trim() || ''
+    : current?.image?.trim() || '';
+
+  const recordMediaDimensions = useCallback(
+    (mediaKey: string, width: number, height: number) => {
+      if (!mediaKey || width <= 0 || height <= 0) return;
+      const ratio = Number((width / height).toFixed(4));
+      setRatiosByUrl((prev) => {
+        if (prev[mediaKey] && Math.abs(prev[mediaKey] - ratio) < 0.01) return prev;
+        return { ...prev, [mediaKey]: ratio };
+      });
+    },
+    []
+  );
+
+  const handleCurrentImageDims = useCallback(
+    (dims: { width: number; height: number }) => {
+      if (activeMediaKey) {
+        recordMediaDimensions(activeMediaKey, dims.width, dims.height);
+      }
+    },
+    [activeMediaKey, recordMediaDimensions]
+  );
 
   // Observe container visibility so off-screen banner videos pause cleanly
   useEffect(() => {
@@ -148,7 +173,32 @@ export function BannerSlider({
     ),
   };
 
-  const fitClass = resolveFitClass(resolvedSettings.objectFit);
+  const effectiveFit: BannerObjectFit = current.fitMode || resolvedSettings.objectFit || 'smart';
+  const fitClass = resolveFitClass(effectiveFit);
+  const isSmartFit = effectiveFit === 'smart';
+
+  const brightnessPct = Math.max(20, Math.min(200, Math.round(current.brightness ?? 100)));
+  const mediaFilterStyle: React.CSSProperties | undefined =
+    brightnessPct !== 100 ? { filter: `brightness(${brightnessPct}%)` } : undefined;
+
+  const hasOverlayText = Boolean(
+    current.title?.trim() || current.subtitle?.trim() || current.link?.trim()
+  );
+  const scrimPct =
+    current.overlayOpacity !== undefined
+      ? Math.max(0, Math.min(90, Math.round(current.overlayOpacity)))
+      : hasOverlayText
+      ? 38
+      : 0;
+  const scrimAlpha = scrimPct / 100;
+
+  const detectedRatio = activeMediaKey ? ratiosByUrl[activeMediaKey] : undefined;
+  const smartRatioDesktop = detectedRatio
+    ? Math.max(1.45, Math.min(3.8, detectedRatio))
+    : Math.max(1.8, resolvedSettings.maxWidthPx / Math.max(180, resolvedSettings.desktopHeightPx));
+  const smartRatioMobile = detectedRatio
+    ? Math.max(1.2, Math.min(3.0, detectedRatio))
+    : 16 / 9;
 
   function goTo(nextIdx: number) {
     if (count <= 1) return;
@@ -226,9 +276,18 @@ export function BannerSlider({
       ? { maxWidth: `${resolvedSettings.maxWidthPx}px` }
       : undefined;
 
+  const smartMaxHDesktop = Math.max(resolvedSettings.desktopHeightPx, 520);
+  const smartMaxHMobile = Math.max(resolvedSettings.mobileHeightPx, 300);
+
   const boxStyle = {
     '--banner-h-mobile': `${resolvedSettings.mobileHeightPx}px`,
     '--banner-h-desktop': `${forceMobilePreview ? resolvedSettings.mobileHeightPx : resolvedSettings.desktopHeightPx}px`,
+    '--banner-smart-ratio-mobile': String(smartRatioMobile),
+    '--banner-smart-ratio-desktop': String(
+      forceMobilePreview ? smartRatioMobile : smartRatioDesktop
+    ),
+    '--banner-smart-maxh-mobile': `${smartMaxHMobile}px`,
+    '--banner-smart-maxh-desktop': `${forceMobilePreview ? smartMaxHMobile : smartMaxHDesktop}px`,
     borderRadius: `${resolvedSettings.borderRadiusPx}px`,
   } as React.CSSProperties;
 
@@ -243,7 +302,9 @@ export function BannerSlider({
         onTouchEnd={onTouchEnd}
         onTouchCancel={() => setPaused(false)}
         style={boxStyle}
-        className="responsive-banner-box relative w-full overflow-hidden bg-slate-900 border border-slate-200/90 shadow-[0_14px_34px_-14px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] group select-none"
+        className={`responsive-banner-box ${
+          isSmartFit ? 'responsive-banner-box--smart transition-[aspect-ratio] duration-300' : ''
+        } relative w-full overflow-hidden bg-slate-950 border border-slate-200/90 shadow-[0_14px_34px_-14px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] group select-none`}
       >
         <AnimatePresence initial={false} mode="sync">
           <motion.div
@@ -256,7 +317,10 @@ export function BannerSlider({
           >
             {isVideoSlide ? (
               youtubeId ? (
-                <div className="relative w-full h-full bg-slate-950 overflow-hidden">
+                <div
+                  style={mediaFilterStyle}
+                  className="relative w-full h-full bg-slate-950 overflow-hidden transition-[filter] duration-200"
+                >
                   {!videoLoaded && !videoError && (
                     <div
                       aria-hidden="true"
@@ -279,12 +343,17 @@ export function BannerSlider({
                       src={current.image}
                       alt={current.title || `Featured banner ${safeIndex + 1}`}
                       fallbackLabel={current.title || 'FF LALA HUB'}
+                      eager
+                      onImageDimensions={handleCurrentImageDims}
                       className={`w-full h-full ${fitClass} object-center`}
                     />
                   ) : null}
                 </div>
               ) : !videoError ? (
-                <div className="relative w-full h-full bg-slate-950 overflow-hidden">
+                <div
+                  style={mediaFilterStyle}
+                  className="relative w-full h-full bg-slate-950 overflow-hidden transition-[filter] duration-200"
+                >
                   {!videoLoaded && (
                     <div
                       aria-hidden="true"
@@ -300,6 +369,12 @@ export function BannerSlider({
                     loop
                     playsInline
                     preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget;
+                      if (v.videoWidth > 0 && v.videoHeight > 0 && activeMediaKey) {
+                        recordMediaDimensions(activeMediaKey, v.videoWidth, v.videoHeight);
+                      }
+                    }}
                     onLoadedData={() => setVideoLoaded(true)}
                     onCanPlay={() => setVideoLoaded(true)}
                     onError={() => setVideoError(true)}
@@ -313,6 +388,9 @@ export function BannerSlider({
                   src={current.image}
                   alt={current.title || `Featured banner ${safeIndex + 1}`}
                   fallbackLabel={current.title || 'FF LALA HUB'}
+                  eager
+                  style={mediaFilterStyle}
+                  onImageDimensions={handleCurrentImageDims}
                   className={`w-full h-full ${fitClass} object-center`}
                 />
               ) : (
@@ -328,19 +406,23 @@ export function BannerSlider({
                 src={current.image}
                 alt={current.title || `Featured banner ${safeIndex + 1}`}
                 fallbackLabel={current.title || 'FF LALA HUB'}
-                className={`w-full h-full ${fitClass} object-center`}
+                eager
+                style={mediaFilterStyle}
+                onImageDimensions={handleCurrentImageDims}
+                className={`w-full h-full ${fitClass} object-center transition-[filter] duration-200`}
               />
             )}
 
-            {/* Contrast Scrim for Crisp Text Readability */}
-            <div
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B1120]/82 via-[#0B1120]/45 to-[#0B1120]/10"
-              aria-hidden="true"
-            />
-            <div
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B1120]/75 via-transparent to-transparent"
-              aria-hidden="true"
-            />
+            {/* Adjustable Contrast Scrim (only when text exists or Admin enables overlay) */}
+            {scrimAlpha > 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 transition-opacity duration-200"
+                style={{
+                  background: `linear-gradient(90deg, rgba(11,17,32,${(scrimAlpha * 0.9).toFixed(3)}) 0%, rgba(11,17,32,${(scrimAlpha * 0.45).toFixed(3)}) 52%, rgba(11,17,32,${(scrimAlpha * 0.08).toFixed(3)}) 100%), linear-gradient(0deg, rgba(11,17,32,${(scrimAlpha * 0.82).toFixed(3)}) 0%, rgba(11,17,32,0) 60%)`,
+                }}
+              />
+            )}
 
             {/* Slide Content Overlay */}
             {(current.title || current.subtitle || current.link) && (

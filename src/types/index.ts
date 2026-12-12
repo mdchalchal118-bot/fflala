@@ -33,7 +33,7 @@ export type BannerMediaType = 'image' | 'video';
 
 export type BannerWidthMode = 'full' | 'boxed';
 
-export type BannerObjectFit = 'cover' | 'contain' | 'fill';
+export type BannerObjectFit = 'smart' | 'cover' | 'contain' | 'fill';
 
 export interface BannerSettings {
   mobileHeightPx: number;
@@ -42,6 +42,7 @@ export interface BannerSettings {
   maxWidthPx: number;
   objectFit: BannerObjectFit;
   borderRadiusPx: number;
+  bannerSettingsVersion?: number;
 }
 
 export interface BackgroundMusicConfig {
@@ -195,6 +196,9 @@ export interface BannerSlideItem {
   subtitle?: string;
   buttonText?: string;
   link?: string;
+  brightness?: number;
+  overlayOpacity?: number;
+  fitMode?: BannerObjectFit;
   page: 'home' | 'services' | 'both';
   active: boolean;
   sortOrder: number;

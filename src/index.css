@@ -234,14 +234,28 @@
   background: #94A3B8;
 }
 
-/* Responsive Banner Container (Admin-controlled height on Mobile vs Desktop) */
+/* Responsive Banner Container (Admin-controlled height or smart auto-aspect) */
 .responsive-banner-box {
   height: var(--banner-h-mobile, 210px);
+}
+
+.responsive-banner-box--smart {
+  height: auto;
+  aspect-ratio: var(--banner-smart-ratio-mobile, 16 / 9);
+  min-height: 140px;
+  max-height: var(--banner-smart-maxh-mobile, 320px);
 }
 
 @media (min-width: 640px) {
   .responsive-banner-box {
     height: var(--banner-h-desktop, 340px);
+  }
+
+  .responsive-banner-box--smart {
+    height: auto;
+    aspect-ratio: var(--banner-smart-ratio-desktop, 21 / 9);
+    min-height: 180px;
+    max-height: var(--banner-smart-maxh-desktop, 540px);
   }
 }
 

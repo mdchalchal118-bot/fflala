@@ -9,7 +9,6 @@ import {
   EyeOff,
   FileArchive,
   FolderPlus,
-  Layers,
   PackageX,
   Plus,
   Search,
@@ -26,7 +25,6 @@ import type {
   AllowedFileExtension,
   Category,
   ManagedFile,
-  ServiceCategoryCard,
   Tool,
 } from '../../types';
 import { isValidHttpUrl, slugify } from '../../utils/validation';
@@ -84,56 +82,19 @@ const EMPTY_TOOL: ToolFormState = {
   inStock: true,
 };
 
-interface ServiceCatFormState {
-  id?: string;
-  title: string;
-  slug: string;
-  subtitle: string;
-  categoryLabel: string;
-  fromPriceText: string;
-  badgeText: string;
-  imageUrl: string;
-  buttonText: string;
-  detailsLink: string;
-  kind: 'topup' | 'glory' | 'custom';
-  accent: 'green' | 'blue';
-  sortOrder: number;
-  isPublished: boolean;
-  inStock: boolean;
-}
-
-const EMPTY_SVC_CAT: ServiceCatFormState = {
-  title: '',
-  slug: '',
-  subtitle: '',
-  categoryLabel: 'Service',
-  fromPriceText: '',
-  badgeText: '',
-  imageUrl: '',
-  buttonText: 'View Packages',
-  detailsLink: '',
-  kind: 'custom',
-  accent: 'green',
-  sortOrder: 1,
-  isPublished: true,
-  inStock: true,
-};
-
 export function CardsAndToolsModule({
   tools,
   categories,
   files,
-  serviceCategories,
   onRefresh,
 }: {
   tools: Tool[];
   categories: Category[];
   files: ManagedFile[];
-  serviceCategories: ServiceCategoryCard[];
   onRefresh: () => Promise<void>;
 }) {
   const { notify } = useToast();
-  const [subTab, setSubTab] = useState<'tools' | 'serviceCats' | 'catFiles'>('tools');
+  const [subTab, setSubTab] = useState<'tools' | 'catFiles'>('tools');
 
   // Tool filters & modals
   const [search, setSearch] = useState('');
@@ -144,11 +105,6 @@ export function CardsAndToolsModule({
   const [videoLinkError, setVideoLinkError] = useState<string | null>(null);
   const [inlineNewCat, setInlineNewCat] = useState('');
   const [deleteToolTarget, setDeleteToolTarget] = useState<Tool | null>(null);
-
-  // Service category modals
-  const [svcModalOpen, setSvcModalOpen] = useState(false);
-  const [svcForm, setSvcForm] = useState<ServiceCatFormState>(EMPTY_SVC_CAT);
-  const [deleteSvcTarget, setDeleteSvcTarget] = useState<ServiceCategoryCard | null>(null);
 
   // Category & File forms
   const [catName, setCatName] = useState('');
@@ -185,11 +141,6 @@ export function CardsAndToolsModule({
       );
     });
   }, [sortedTools, search, toolFilter]);
-
-  const sortedSvcCats = useMemo(
-    () => [...serviceCategories].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
-    [serviceCategories]
-  );
 
   function openCreateTool() {
     setInlineNewCat('');
@@ -435,168 +386,6 @@ export function CardsAndToolsModule({
     }
   }
 
-  // Service Category Card handlers
-  function openCreateSvcCat() {
-    setSvcForm({
-      ...EMPTY_SVC_CAT,
-      sortOrder: sortedSvcCats.length + 1,
-    });
-    setSvcModalOpen(true);
-  }
-
-  function openEditSvcCat(item: ServiceCategoryCard) {
-    setSvcForm({
-      id: item.id,
-      title: item.title,
-      slug: item.slug,
-      subtitle: item.subtitle,
-      categoryLabel: item.categoryLabel,
-      fromPriceText: item.fromPriceText || '',
-      badgeText: item.badgeText || '',
-      imageUrl: item.imageUrl,
-      buttonText: item.buttonText || 'View Packages',
-      detailsLink: item.detailsLink || '',
-      kind: item.kind,
-      accent: item.accent || 'green',
-      sortOrder: item.sortOrder ?? 1,
-      isPublished: item.isPublished,
-      inStock: item.inStock !== false,
-    });
-    setSvcModalOpen(true);
-  }
-
-  async function handleSaveSvcCat(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const slugVal = slugify(svcForm.slug || svcForm.title) || `svc-${Date.now()}`;
-      const id = svcForm.id || `svc-${slugVal}`;
-      const record: ServiceCategoryCard = {
-        id,
-        slug: slugVal,
-        title: svcForm.title.trim(),
-        subtitle: svcForm.subtitle.trim(),
-        categoryLabel: svcForm.categoryLabel.trim() || 'Service',
-        fromPriceText: svcForm.fromPriceText.trim() || undefined,
-        badgeText: svcForm.badgeText.trim() || undefined,
-        imageUrl: svcForm.imageUrl.trim(),
-        buttonText: svcForm.buttonText.trim() || 'View Packages',
-        detailsLink: svcForm.detailsLink.trim() || undefined,
-        kind: svcForm.kind,
-        accent: svcForm.accent,
-        sortOrder: Number(svcForm.sortOrder) || 1,
-        isPublished: svcForm.isPublished,
-        inStock: svcForm.inStock,
-      };
-      const next = svcForm.id
-        ? sortedSvcCats.map((s) => (s.id === svcForm.id ? record : s))
-        : [...sortedSvcCats, record];
-
-      await saveAdminCmsState({
-        serviceCategories: next,
-        activityAction: svcForm.id ? 'Updated service category' : 'Added service category',
-        activityTarget: record.title,
-      });
-      await onRefresh();
-      setSvcModalOpen(false);
-      notify(svcForm.id ? 'Service card updated' : 'Service card added', 'success');
-    } catch (err) {
-      notify('Save failed', 'error', formatCmsSaveError(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleToggleSvcPublish(item: ServiceCategoryCard) {
-    try {
-      const next = sortedSvcCats.map((s) =>
-        s.id === item.id ? { ...s, isPublished: !s.isPublished } : s
-      );
-      await saveAdminCmsState({
-        serviceCategories: next,
-        activityAction: item.isPublished ? 'Set service card Draft' : 'Published service card',
-        activityTarget: item.title,
-      });
-      await onRefresh();
-    } catch (err) {
-      notify('Update failed', 'error', formatCmsSaveError(err));
-    }
-  }
-
-  async function handleToggleSvcStock(item: ServiceCategoryCard) {
-    try {
-      const next = sortedSvcCats.map((s) =>
-        s.id === item.id ? { ...s, inStock: s.inStock === false } : s
-      );
-      await saveAdminCmsState({
-        serviceCategories: next,
-        activityAction: item.inStock === false ? 'Marked service In Stock' : 'Marked service Out of Stock',
-        activityTarget: item.title,
-      });
-      await onRefresh();
-    } catch (err) {
-      notify('Update failed', 'error', formatCmsSaveError(err));
-    }
-  }
-
-  async function handleDuplicateSvc(item: ServiceCategoryCard) {
-    try {
-      const copy: ServiceCategoryCard = {
-        ...item,
-        id: `svc-${Date.now()}`,
-        slug: `${item.slug}-copy-${Date.now().toString().slice(-3)}`,
-        title: `${item.title} (Copy)`,
-        isPublished: false,
-        sortOrder: sortedSvcCats.length + 1,
-      };
-      await saveAdminCmsState({
-        serviceCategories: [...sortedSvcCats, copy],
-        activityAction: 'Duplicated service card',
-        activityTarget: copy.title,
-      });
-      await onRefresh();
-      notify('Duplicated as Draft', 'success');
-    } catch (err) {
-      notify('Duplicate failed', 'error', formatCmsSaveError(err));
-    }
-  }
-
-  async function handleMoveSvc(index: number, dir: -1 | 1) {
-    const swapIdx = index + dir;
-    if (swapIdx < 0 || swapIdx >= sortedSvcCats.length) return;
-    try {
-      const copy = [...sortedSvcCats];
-      const [moved] = copy.splice(index, 1);
-      copy.splice(swapIdx, 0, moved);
-      const reindexed = copy.map((s, i) => ({ ...s, sortOrder: i + 1 }));
-      await saveAdminCmsState({
-        serviceCategories: reindexed,
-        activityAction: 'Reordered service cards',
-        activityTarget: moved.title,
-      });
-      await onRefresh();
-    } catch (err) {
-      notify('Reorder failed', 'error', formatCmsSaveError(err));
-    }
-  }
-
-  async function confirmDeleteSvc() {
-    if (!deleteSvcTarget) return;
-    try {
-      const next = sortedSvcCats.filter((s) => s.id !== deleteSvcTarget.id);
-      await saveAdminCmsState({
-        serviceCategories: next,
-        activityAction: 'Deleted service card',
-        activityTarget: deleteSvcTarget.title,
-      });
-      await onRefresh();
-      setDeleteSvcTarget(null);
-      notify('Service category deleted', 'success');
-    } catch (err) {
-      notify('Delete failed', 'error', formatCmsSaveError(err));
-    }
-  }
-
   // Categories & Files handlers
   async function handleAddCategory(e: React.FormEvent) {
     e.preventDefault();
@@ -695,7 +484,6 @@ export function CardsAndToolsModule({
       <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-white border border-slate-200 w-fit">
         {[
           { id: 'tools' as const, label: `Tool Cards (${tools.length})`, icon: Wrench },
-          { id: 'serviceCats' as const, label: `Service Cards (${serviceCategories.length})`, icon: Layers },
           { id: 'catFiles' as const, label: `Categories & Files`, icon: FileArchive },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -887,129 +675,7 @@ export function CardsAndToolsModule({
         </div>
       )}
 
-      {/* SUB-TAB 2: SERVICE CATEGORY CARDS */}
-      {subTab === 'serviceCats' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-[#6B7280]">
-              Main category cards shown on the Services tab (Diamond Top-Up, Level Up Pass, Glory Bot, and custom cards).
-            </p>
-            <button
-              type="button"
-              onClick={openCreateSvcCat}
-              className="btn-3d btn-3d-green inline-flex items-center gap-2 px-4 min-h-[44px] text-xs font-semibold shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Service Card</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {sortedSvcCats.map((svc, idx) => (
-              <div
-                key={svc.id}
-                className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex flex-col"
-              >
-                <div className="flex items-start gap-3.5 p-4">
-                  {svc.imageUrl && (
-                    <div className="w-24 aspect-[16/10] rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
-                      <SafeImage
-                        src={svc.imageUrl}
-                        alt={svc.title}
-                        fallbackLabel={svc.title}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1D4ED8] text-[10px] font-bold">
-                        {svc.categoryLabel}
-                      </span>
-                      {!svc.isPublished && (
-                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                          Draft
-                        </span>
-                      )}
-                      {svc.inStock === false && (
-                        <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">
-                          Out of Stock
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="font-display text-sm font-bold text-[#111827] truncate">{svc.title}</h3>
-                    <p className="text-xs text-[#6B7280] line-clamp-2">{svc.subtitle}</p>
-                    <p className="text-[11px] font-mono text-[#6B7280]">slug: {svc.slug}</p>
-                  </div>
-                </div>
-
-                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => void handleMoveSvc(idx, -1)}
-                      className="p-2 rounded-lg border border-slate-200 bg-white text-[#4B5563] disabled:opacity-40"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === sortedSvcCats.length - 1}
-                      onClick={() => void handleMoveSvc(idx, 1)}
-                      className="p-2 rounded-lg border border-slate-200 bg-white text-[#4B5563] disabled:opacity-40"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleSvcPublish(svc)}
-                      className="px-2.5 min-h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#374151]"
-                    >
-                      {svc.isPublished ? 'Set Draft' : 'Publish'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleSvcStock(svc)}
-                      className="px-2.5 min-h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#374151]"
-                    >
-                      {svc.inStock !== false ? 'Stock Out' : 'In Stock'}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void handleDuplicateSvc(svc)}
-                      className="p-2 rounded-lg border border-slate-200 bg-white text-[#4B5563]"
-                      title="Duplicate"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditSvcCat(svc)}
-                      className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#111827]"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-[#2563EB]" />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteSvcTarget(svc)}
-                      className="p-2 rounded-lg border border-rose-200 bg-white text-rose-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* SUB-TAB 3: CATEGORIES & FILES */}
+      {/* SUB-TAB 2: CATEGORIES & FILES */}
       {subTab === 'catFiles' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Categories */}
@@ -1518,190 +1184,6 @@ export function CardsAndToolsModule({
         )}
       </AnimatePresence>
 
-      {/* SERVICE CATEGORY MODAL */}
-      <AnimatePresence>
-        {svcModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSvcModalOpen(false)}
-              className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              className="relative z-10 w-full max-w-xl rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 shadow-2xl my-8 max-h-[92vh] overflow-y-auto"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                <h2 className="font-display text-lg font-bold text-[#111827]">
-                  {svcForm.id ? 'Edit Service Card' : 'Add Service Card'}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setSvcModalOpen(false)}
-                  className="p-2 rounded-lg text-[#4B5563]"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveSvcCat} className="mt-4 space-y-4">
-                <ImageUploadField
-                  label="Service Card Image"
-                  value={svcForm.imageUrl}
-                  onChange={(url) => setSvcForm({ ...svcForm, imageUrl: url })}
-                  aspect="banner"
-                  maxWidth={1200}
-                />
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Title *</label>
-                    <input
-                      type="text"
-                      required
-                      value={svcForm.title}
-                      onChange={(e) => setSvcForm({ ...svcForm, title: e.target.value })}
-                      className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Slug</label>
-                    <input
-                      type="text"
-                      value={svcForm.slug}
-                      onChange={(e) => setSvcForm({ ...svcForm, slug: e.target.value })}
-                      placeholder="diamond / level-up / glory-bot"
-                      className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-mono text-[#111827]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#374151] mb-1">
-                    Subtitle <span className="font-normal text-[#6B7280]">(Optional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={svcForm.subtitle}
-                    onChange={(e) => setSvcForm({ ...svcForm, subtitle: e.target.value })}
-                    className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Label</label>
-                    <input
-                      type="text"
-                      value={svcForm.categoryLabel}
-                      onChange={(e) => setSvcForm({ ...svcForm, categoryLabel: e.target.value })}
-                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Badge Text</label>
-                    <input
-                      type="text"
-                      value={svcForm.badgeText}
-                      onChange={(e) => setSvcForm({ ...svcForm, badgeText: e.target.value })}
-                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">From Price Text</label>
-                    <input
-                      type="text"
-                      value={svcForm.fromPriceText}
-                      onChange={(e) => setSvcForm({ ...svcForm, fromPriceText: e.target.value })}
-                      placeholder="From 95 BDT"
-                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Button Text</label>
-                    <input
-                      type="text"
-                      value={svcForm.buttonText}
-                      onChange={(e) => setSvcForm({ ...svcForm, buttonText: e.target.value })}
-                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Kind</label>
-                    <select
-                      value={svcForm.kind}
-                      onChange={(e) =>
-                        setSvcForm({ ...svcForm, kind: e.target.value as 'topup' | 'glory' | 'custom' })
-                      }
-                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
-                    >
-                      <option value="topup">Top-Up / Pass</option>
-                      <option value="glory">Glory Bot</option>
-                      <option value="custom">Custom Category</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Sort Order</label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={svcForm.sortOrder}
-                      onChange={(e) => setSvcForm({ ...svcForm, sortOrder: Number(e.target.value) })}
-                      className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-5 pt-1">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111827] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={svcForm.isPublished}
-                      onChange={(e) => setSvcForm({ ...svcForm, isPublished: e.target.checked })}
-                      className="w-4 h-4 accent-[#12B83B]"
-                    />
-                    <span>Published</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111827] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={svcForm.inStock}
-                      onChange={(e) => setSvcForm({ ...svcForm, inStock: e.target.checked })}
-                      className="w-4 h-4 accent-[#12B83B]"
-                    />
-                    <span>In Stock</span>
-                  </label>
-                </div>
-
-                <div className="flex justify-end gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSvcModalOpen(false)}
-                    className="px-4 min-h-[42px] rounded-xl border border-slate-300 text-xs font-semibold text-[#4B5563]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="btn-3d btn-3d-green px-5 min-h-[42px] text-xs font-semibold cursor-pointer"
-                  >
-                    {saving ? 'Saving...' : 'Save Service Card'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
       <ConfirmDialog
         open={Boolean(deleteToolTarget)}
         destructive
@@ -1711,15 +1193,6 @@ export function CardsAndToolsModule({
         confirmLabel="Delete"
         onConfirm={() => void confirmDeleteTool()}
         onCancel={() => setDeleteToolTarget(null)}
-      />
-      <ConfirmDialog
-        open={Boolean(deleteSvcTarget)}
-        destructive
-        title="Delete Service Category Card"
-        description={`Delete service card "${deleteSvcTarget?.title}"?`}
-        confirmLabel="Delete"
-        onConfirm={() => void confirmDeleteSvc()}
-        onCancel={() => setDeleteSvcTarget(null)}
       />
       <ConfirmDialog
         open={Boolean(deleteCatTarget)}

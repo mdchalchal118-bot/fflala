@@ -17,6 +17,7 @@ import {
   X,
   Monitor,
   Smartphone,
+  Sun,
 } from 'lucide-react';
 import { BannerSlider, extractYouTubeVideoId } from '../../components/BannerSlider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -44,6 +45,9 @@ interface BannerFormState {
   subtitle: string;
   buttonText: string;
   link: string;
+  brightness: number;
+  overlayOpacity?: number;
+  fitMode?: BannerObjectFit;
   page: 'home' | 'services' | 'both';
   active: boolean;
   sortOrder: number;
@@ -57,6 +61,9 @@ const EMPTY_BANNER: BannerFormState = {
   subtitle: '',
   buttonText: 'Explore',
   link: '/',
+  brightness: 100,
+  overlayOpacity: undefined,
+  fitMode: undefined,
   page: 'both',
   active: true,
   sortOrder: 1,
@@ -117,8 +124,9 @@ export function BannersModule({
         desktopHeightPx: Math.max(120, Math.min(600, Number(bannerSettings.desktopHeightPx) || 340)),
         widthMode: bannerSettings.widthMode === 'full' ? 'full' : 'boxed',
         maxWidthPx: Math.max(600, Math.min(1440, Number(bannerSettings.maxWidthPx) || 1280)),
-        objectFit: bannerSettings.objectFit || 'cover',
+        objectFit: bannerSettings.objectFit || 'smart',
         borderRadiusPx: Math.max(0, Math.min(40, Number(bannerSettings.borderRadiusPx) ?? 20)),
+        bannerSettingsVersion: 2,
       };
       setBannerSettings(sanitized);
       setAutoPlayMs(clampedSpeed);
@@ -182,6 +190,12 @@ export function BannersModule({
       subtitle: item.subtitle || '',
       buttonText: item.buttonText || '',
       link: item.link || '',
+      brightness: Number.isFinite(Number(item.brightness)) ? Number(item.brightness) : 100,
+      overlayOpacity:
+        item.overlayOpacity !== undefined && Number.isFinite(Number(item.overlayOpacity))
+          ? Number(item.overlayOpacity)
+          : undefined,
+      fitMode: item.fitMode,
       page: item.page || 'both',
       active: item.active !== false,
       sortOrder: item.sortOrder || 1,
@@ -236,6 +250,11 @@ export function BannersModule({
         subtitle: form.subtitle.trim(),
         buttonText: form.buttonText.trim(),
         link: form.link.trim(),
+        brightness: Math.max(20, Math.min(200, Math.round(Number(form.brightness) || 100))),
+        ...(form.overlayOpacity !== undefined
+          ? { overlayOpacity: Math.max(0, Math.min(100, Math.round(Number(form.overlayOpacity)))) }
+          : {}),
+        ...(form.fitMode ? { fitMode: form.fitMode } : {}),
         page: form.page,
         active: form.active,
         sortOrder: Number(form.sortOrder) || 1,
@@ -450,27 +469,27 @@ export function BannersModule({
           {/* Image / Video Object Fit */}
           <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5 space-y-2.5">
             <label className="block text-xs font-semibold text-[#111827]">Image / Video Fit</label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['cover', 'contain', 'fill'] as BannerObjectFit[]).map((fit) => {
-                const active = bannerSettings.objectFit === fit;
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {(['smart', 'contain', 'cover', 'fill'] as BannerObjectFit[]).map((fit) => {
+                const active = (bannerSettings.objectFit || 'smart') === fit;
                 return (
                   <button
                     key={fit}
                     type="button"
                     onClick={() => setBannerSettings((prev) => ({ ...prev, objectFit: fit }))}
-                    className={`min-h-[36px] rounded-lg text-xs font-semibold capitalize border transition-colors cursor-pointer ${
+                    className={`min-h-[36px] rounded-lg text-[11px] font-semibold capitalize border transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#2563EB] text-white border-[#2563EB]'
                         : 'bg-white text-[#4B5563] border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    {fit}
+                    {fit === 'smart' ? 'Smart Fit' : fit}
                   </button>
                 );
               })}
             </div>
             <p className="text-[11px] text-[#6B7280]">
-              Cover fills cleanly, Contain shows entire media, Fill stretches.
+              Smart Fit auto-adapts to any size without cropping; Contain shows full media; Cover fills fixed frame.
             </p>
           </div>
 
@@ -588,14 +607,19 @@ export function BannersModule({
                 item.active ? 'border-slate-200' : 'border-amber-200 opacity-75'
               }`}
             >
-              <div className="relative aspect-[16/8] bg-slate-900 overflow-hidden">
+              <div className="relative aspect-[16/8] bg-slate-950 overflow-hidden">
                 {isVideo ? (
                   ytId ? (
                     <SafeImage
                       src={item.image || `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`}
                       alt={item.title || 'YouTube banner video'}
                       fallbackLabel={item.title || 'YouTube Video Banner'}
-                      className="w-full h-full object-cover object-center"
+                      style={
+                        (item.brightness ?? 100) !== 100
+                          ? { filter: `brightness(${item.brightness}%)` }
+                          : undefined
+                      }
+                      className="w-full h-full object-contain object-center"
                     />
                   ) : (
                     <video
@@ -604,7 +628,12 @@ export function BannersModule({
                       muted
                       playsInline
                       preload="metadata"
-                      className="w-full h-full object-cover object-center"
+                      style={
+                        (item.brightness ?? 100) !== 100
+                          ? { filter: `brightness(${item.brightness}%)` }
+                          : undefined
+                      }
+                      className="w-full h-full object-contain object-center"
                     />
                   )
                 ) : (
@@ -612,10 +641,21 @@ export function BannersModule({
                     src={item.image}
                     alt={item.title || 'Banner slide'}
                     fallbackLabel={item.title || 'Banner'}
-                    className="w-full h-full object-cover object-center"
+                    style={
+                      (item.brightness ?? 100) !== 100
+                        ? { filter: `brightness(${item.brightness}%)` }
+                        : undefined
+                    }
+                    className={`w-full h-full ${
+                      (item.fitMode || bannerSettings.objectFit || 'smart') === 'cover'
+                        ? 'object-cover'
+                        : (item.fitMode || bannerSettings.objectFit || 'smart') === 'fill'
+                        ? 'object-fill'
+                        : 'object-contain'
+                    } object-center`}
                   />
                 )}
-                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
                   <span className="px-2 py-0.5 rounded-md bg-white/95 text-[#111827] text-[10px] font-bold uppercase shadow-xs">
                     {item.page}
                   </span>
@@ -627,6 +667,12 @@ export function BannersModule({
                     {isVideo ? <Film className="w-3 h-3" /> : <ImageIcon className="w-3 h-3" />}
                     <span>{isVideo ? (ytId ? 'YouTube' : 'Video') : 'Image'}</span>
                   </span>
+                  {(item.brightness ?? 100) !== 100 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold shadow-xs">
+                      <Sun className="w-3 h-3" />
+                      <span>{item.brightness}%</span>
+                    </span>
+                  )}
                   {!item.active && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold uppercase">
                       Hidden
@@ -788,7 +834,7 @@ export function BannersModule({
                     value={form.image}
                     onChange={(url) => setForm({ ...form, image: url })}
                     aspect="banner"
-                    maxWidth={1400}
+                    maxWidth={1600}
                   />
                 ) : (
                   <div className="space-y-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5">
@@ -850,10 +896,187 @@ export function BannersModule({
                       value={form.image}
                       onChange={(url) => setForm({ ...form, image: url })}
                       aspect="banner"
-                      maxWidth={1200}
+                      maxWidth={1600}
                     />
                   </div>
                 )}
+
+                {/* Banner Brightness, Overlay Darkness & Crisp Frame Controls */}
+                <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-3.5 sm:p-4 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span className="text-xs font-bold text-[#111827]">
+                        ব্যানার ব্রাইটনেস ও ফ্রেম কন্ট্রোল (Brightness & Fit)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          brightness: 100,
+                          overlayOpacity: undefined,
+                          fitMode: undefined,
+                        }))
+                      }
+                      className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
+
+                  {/* Live Slide Preview Inside Modal */}
+                  {(form.image.trim() || form.videoUrl.trim()) && (
+                    <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
+                      <BannerSlider
+                        slides={[
+                          {
+                            mediaType: form.mediaType,
+                            image: form.image.trim(),
+                            videoUrl: form.videoUrl.trim(),
+                            title: form.title.trim(),
+                            subtitle: form.subtitle.trim(),
+                            buttonText: form.buttonText.trim(),
+                            link: form.link.trim(),
+                            brightness: form.brightness,
+                            overlayOpacity: form.overlayOpacity,
+                            fitMode: form.fitMode || 'smart',
+                          },
+                        ]}
+                        bannerSettings={{
+                          ...bannerSettings,
+                          widthMode: 'full',
+                          borderRadiusPx: 10,
+                          mobileHeightPx: 165,
+                          desktopHeightPx: 210,
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Brightness Slider */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#374151]">
+                        ব্যানার ব্রাইটনেস (Brightness)
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-[11px] font-bold text-[#111827] tabular-nums">
+                        {form.brightness}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={40}
+                      max={160}
+                      step={5}
+                      value={form.brightness}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, brightness: Number(e.target.value) }))
+                      }
+                      aria-label="Banner brightness"
+                      className="w-full accent-[#12B83B] cursor-pointer"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[75, 100, 120, 140].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, brightness: preset }))}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            form.brightness === preset
+                              ? 'bg-[#12B83B] text-white border-[#12B83B]'
+                              : 'bg-white text-[#4B5563] border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {preset === 100 ? '100% Normal' : `${preset}%`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Overlay Darkness Slider */}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#374151]">
+                        ডার্ক ওভারলে (Overlay Shade)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-[11px] font-bold text-[#111827] tabular-nums">
+                          {form.overlayOpacity === undefined
+                            ? 'Auto'
+                            : `${form.overlayOpacity}%`}
+                        </span>
+                        {form.overlayOpacity !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({ ...prev, overlayOpacity: undefined }))
+                            }
+                            className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                          >
+                            Auto
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={85}
+                      step={5}
+                      value={
+                        form.overlayOpacity !== undefined
+                          ? form.overlayOpacity
+                          : form.title.trim() || form.subtitle.trim() || form.link.trim()
+                          ? 38
+                          : 0
+                      }
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, overlayOpacity: Number(e.target.value) }))
+                      }
+                      aria-label="Banner overlay shade"
+                      className="w-full accent-[#2563EB] cursor-pointer"
+                    />
+                    <p className="text-[11px] text-[#6B7280]">
+                      ছবি একদম উজ্জ্বল রাখতে 0% দিন; আর ব্যানারের ওপর সাদা লেখা স্পষ্ট করতে 25%-50% রাখুন।
+                    </p>
+                  </div>
+
+                  {/* Per-Banner Fit Mode */}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+                    <label className="block text-xs font-semibold text-[#374151]">
+                      ফ্রেম ফিট মোড (Frame Fit)
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                      {(
+                        [
+                          { id: undefined, label: 'Auto' },
+                          { id: 'smart', label: 'Smart No-Crop' },
+                          { id: 'contain', label: 'Contain' },
+                          { id: 'cover', label: 'Cover' },
+                          { id: 'fill', label: 'Fill' },
+                        ] as Array<{ id: BannerObjectFit | undefined; label: string }>
+                      ).map((opt) => {
+                        const active = form.fitMode === opt.id;
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => setForm((prev) => ({ ...prev, fitMode: opt.id }))}
+                            className={`min-h-[34px] px-2 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                                : 'bg-white text-[#4B5563] border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>

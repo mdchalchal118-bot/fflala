@@ -126,6 +126,8 @@ export async function compressAndUploadImage(
     const ctx = canvas.getContext('2d');
     if (!ctx) return { mime: inferredMime, dataUrl: rawDataUrl };
 
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
     // WebP preserves full alpha transparency AND supports quality compression.
@@ -145,11 +147,23 @@ export async function compressAndUploadImage(
     loadedImg = null;
   }
 
-  if (loadedImg && inferredMime !== 'image/svg+xml' && inferredMime !== 'image/gif') {
+  const targetMaxWidth = options?.maxWidth ?? 1200;
+  const alreadyCrispAndSmall =
+    rawDataUrl.length <= MAX_FIRESTORE_INLINE_CHARS &&
+    loadedImg !== null &&
+    loadedImg.naturalWidth > 0 &&
+    loadedImg.naturalWidth <= targetMaxWidth;
+
+  if (
+    loadedImg &&
+    !alreadyCrispAndSmall &&
+    inferredMime !== 'image/svg+xml' &&
+    inferredMime !== 'image/gif'
+  ) {
     const initial = compressRaster(
       loadedImg,
-      options?.maxWidth ?? 1200,
-      options?.quality ?? 0.84,
+      targetMaxWidth,
+      options?.quality ?? 0.9,
       Boolean(options?.preserveAlphaPng)
     );
     uploadMime = initial.mime;
@@ -204,10 +218,14 @@ export async function compressAndUploadImage(
   //    Stored directly in Firestore so every visitor & Netlify deployment displays the exact image.
   if (finalDataUrl.length > MAX_FIRESTORE_INLINE_CHARS && loadedImg) {
     const passes = [
-      { maxW: 960, q: 0.78 },
-      { maxW: 720, q: 0.68 },
-      { maxW: 540, q: 0.56 },
-      { maxW: 420, q: 0.46 },
+      { maxW: 1400, q: 0.78 },
+      { maxW: 1280, q: 0.72 },
+      { maxW: 1120, q: 0.68 },
+      { maxW: 960, q: 0.66 },
+      { maxW: 840, q: 0.62 },
+      { maxW: 720, q: 0.56 },
+      { maxW: 540, q: 0.5 },
+      { maxW: 420, q: 0.44 },
       { maxW: 320, q: 0.38 },
       { maxW: 240, q: 0.32 },
       { maxW: 180, q: 0.26 },

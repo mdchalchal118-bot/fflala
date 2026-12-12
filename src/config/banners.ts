@@ -3,6 +3,8 @@
  * All banners and card images are loaded strictly from Firebase Firestore.
  */
 
+import type { BannerObjectFit } from '../types';
+
 export interface BannerSlide {
   mediaType?: 'image' | 'video';
   image?: string;
@@ -11,6 +13,9 @@ export interface BannerSlide {
   subtitle?: string;
   link?: string;
   buttonText?: string;
+  brightness?: number;
+  overlayOpacity?: number;
+  fitMode?: BannerObjectFit;
 }
 
 export function resolveCardBanner(_itemId: string, storedUrl?: string, fallbackUrl?: string): string {

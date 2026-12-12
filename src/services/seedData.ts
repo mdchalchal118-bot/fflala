@@ -10,8 +10,9 @@ export const DEFAULT_BANNER_SETTINGS: BannerSettings = {
   desktopHeightPx: 340,
   widthMode: 'boxed',
   maxWidthPx: 1280,
-  objectFit: 'cover',
+  objectFit: 'smart',
   borderRadiusPx: 20,
+  bannerSettingsVersion: 2,
 };
 
 export const DEFAULT_BACKGROUND_MUSIC: BackgroundMusicConfig = {

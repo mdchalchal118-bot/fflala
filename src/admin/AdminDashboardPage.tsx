@@ -331,7 +331,6 @@ export function AdminDashboardPage() {
               tools={cms.tools}
               categories={cms.categories}
               files={cms.files}
-              serviceCategories={cms.serviceCategories}
               onRefresh={loadAll}
             />
           )}

@@ -777,6 +777,17 @@ export async function updateOrderStatusAtomic(params: {
 // -----------------------------------------------------------------------------
 // Website Content & Payment Settings
 // -----------------------------------------------------------------------------
+function normalizeBannerSettings(raw?: Partial<WebsitePublicSettings['bannerSettings']>) {
+  const merged = {
+    ...DEFAULT_BANNER_SETTINGS,
+    ...(raw || {}),
+  };
+  if (!raw?.bannerSettingsVersion && raw?.objectFit === 'cover') {
+    merged.objectFit = 'smart';
+  }
+  return merged;
+}
+
 export async function fetchPublicSettings(): Promise<WebsitePublicSettings> {
   try {
     const snap = await getDocLive(doc(db, 'website_settings', 'public'));
@@ -785,6 +796,7 @@ export async function fetchPublicSettings(): Promise<WebsitePublicSettings> {
     const merged: WebsitePublicSettings = {
       ...DEFAULT_PUBLIC_SETTINGS,
       ...raw,
+      bannerSettings: normalizeBannerSettings(raw.bannerSettings),
       backgroundMusic: {
         ...DEFAULT_BACKGROUND_MUSIC,
         ...(raw.backgroundMusic || {}),
@@ -1140,10 +1152,7 @@ export async function fetchPublicSnapshotFromFirestore(): Promise<CmsStateSnapsh
   const settings: WebsitePublicSettings = {
     ...DEFAULT_PUBLIC_SETTINGS,
     ...(rawSettings || {}),
-    bannerSettings: {
-      ...DEFAULT_BANNER_SETTINGS,
-      ...(rawSettings?.bannerSettings || {}),
-    },
+    bannerSettings: normalizeBannerSettings(rawSettings?.bannerSettings),
     announcementBar: {
       ...DEFAULT_PUBLIC_SETTINGS.announcementBar!,
       ...(rawSettings?.announcementBar || {}),
@@ -1374,6 +1383,15 @@ export async function saveCmsSnapshotToFirestore(
         `ব্যানারে (${b.title || b.id}) অবশ্যই একটি ছবি অথবা ভিডিও লিঙ্ক থাকতে হবে।`
       );
     }
+    const clampedBrightness = Number.isFinite(Number(b.brightness))
+      ? Math.max(20, Math.min(200, Math.round(Number(b.brightness))))
+      : 100;
+    const hasOverlay =
+      b.overlayOpacity !== undefined && Number.isFinite(Number(b.overlayOpacity));
+    const validFitMode =
+      b.fitMode && ['smart', 'cover', 'contain', 'fill'].includes(b.fitMode)
+        ? b.fitMode
+        : undefined;
     return {
       mediaType: b.mediaType === 'video' ? 'video' : 'image',
       image: cleanImage,
@@ -1382,6 +1400,11 @@ export async function saveCmsSnapshotToFirestore(
       subtitle: sanitizeString(b.subtitle || '', 240),
       buttonText: sanitizeString(b.buttonText || '', 40),
       link: sanitizeString(b.link || '', 600),
+      brightness: clampedBrightness,
+      ...(hasOverlay
+        ? { overlayOpacity: Math.max(0, Math.min(100, Math.round(Number(b.overlayOpacity)))) }
+        : {}),
+      ...(validFitMode ? { fitMode: validFitMode } : {}),
       page: b.page || 'both',
       active: Boolean(b.active),
       sortOrder: Number(b.sortOrder) || 0,
