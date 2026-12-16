@@ -63,12 +63,19 @@ function inferMimeType(url: string): string {
   return 'image/png';
 }
 
+const DEFAULT_SEO_TITLE = 'FF LALA HUB (fflala.top) | Official Website, Tools & Updates';
+
 export async function applyDynamicFavicon(logoUrl?: string, siteName?: string): Promise<void> {
   if (siteName && siteName.trim()) {
-    const normalized = siteName.trim().toUpperCase() === 'LALA DIGITAL' ? 'FF LALA HUB' : siteName.trim();
-    document.title = normalized;
+    const trimmed = siteName.trim();
+    const upper = trimmed.toUpperCase();
+    if (upper === 'LALA DIGITAL' || upper === 'FF LALA HUB') {
+      document.title = DEFAULT_SEO_TITLE;
+    } else {
+      document.title = trimmed;
+    }
   } else {
-    document.title = 'FF LALA HUB';
+    document.title = DEFAULT_SEO_TITLE;
   }
 
   if (!logoUrl || !isSafeUrl(logoUrl)) {
