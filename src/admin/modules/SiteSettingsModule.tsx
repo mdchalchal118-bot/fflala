@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw, RotateCcw, Save, Upload } from 'lucide-react';
+import { Download, Globe, RefreshCw, RotateCcw, Save, Sparkles, Upload } from 'lucide-react';
+import { BrandLogo } from '../../components/BrandLogo';
 import { ImageUploadField } from '../../components/ImageUploadField';
 import { useToast } from '../../components/Toast';
 import { formatCmsSaveError, importCmsBackup, saveAdminCmsState } from '../../services/cmsService';
@@ -123,11 +124,152 @@ export function SiteSettingsModule({
 
   return (
     <form onSubmit={handleSave} className="space-y-6">
+      {/* Dedicated Site Logo / Branding Section */}
+      <div className="rounded-2xl bg-white border border-slate-200 shadow-xs p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="font-display text-lg font-bold text-[#111827] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#12B83B]" />
+              <span>Site Logo / Branding</span>
+            </h2>
+            <p className="text-xs text-[#6B7280] mt-0.5">
+              ডিভাইস থেকে সরাসরি PNG, JPG, WebP বা SVG লোগো আপলোড করুন অথবা URL দিন — সেভ করলে Navbar, Footer এবং Favicon-এ সাথে সাথে আপডেট হবে।
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(form.siteLogoUrl || form.faviconUrl) && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setForm({ ...form, siteLogoUrl: '', faviconUrl: '' })}
+                className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#4B5563] hover:text-[#111827] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Default</span>
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={saving}
+              className="btn-3d btn-3d-green inline-flex items-center justify-center gap-2 px-4 min-h-[42px] text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              <span>{saving ? 'Saving...' : 'Save Logo & Branding'}</span>
+            </button>
+          </div>
+        </div>
+
+        {(form.siteLogoUrl?.trim().startsWith('/uploads/') ||
+          form.faviconUrl?.trim().startsWith('/uploads/')) && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 leading-relaxed">
+            <strong>গুরুত্বপূর্ণ সতর্কতা:</strong> আপনার লোগো অথবা ফ্যাভিকনটি পুরনো লোকাল{' '}
+            <span className="font-mono">/uploads/</span> পাথে সংরক্ষিত আছে—এই কারণে Netlify লাইভ
+            ওয়েবসাইটে ডিফল্ট আইকন দেখাচ্ছে। নিচের <strong>Replace</strong> বাটনে ক্লিক করে ছবিটি
+            আবার আপলোড করুন এবং <strong>Save Logo &amp; Branding</strong> চাপুন।
+          </div>
+        )}
+
+        {/* Live Preview Strip (Navbar, Footer & Browser Tab Favicon before saving) */}
+        <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-4 space-y-3">
+          <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#4B5563]">
+            Live Preview (সেভ করার আগে লাইভ প্রিভিউ)
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Navbar / Header
+              </span>
+              <div className="pt-1 flex items-center min-h-[36px] overflow-hidden">
+                <BrandLogo
+                  siteName={form.siteName || 'FF LALA HUB'}
+                  logoUrl={form.siteLogoUrl}
+                  size="header"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Footer Branding
+              </span>
+              <div className="pt-1 flex items-center min-h-[36px] overflow-hidden">
+                <BrandLogo
+                  siteName={form.siteName || 'FF LALA HUB'}
+                  logoUrl={form.siteLogoUrl}
+                  size="footer"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Browser Tab / Favicon
+              </span>
+              <div className="pt-1">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 max-w-full">
+                  {form.faviconUrl || form.siteLogoUrl ? (
+                    <img
+                      src={form.faviconUrl || form.siteLogoUrl}
+                      alt="Favicon preview"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="w-4 h-4 rounded-xs object-contain shrink-0"
+                    />
+                  ) : (
+                    <Globe className="w-4 h-4 text-[#12B83B] shrink-0" />
+                  )}
+                  <span className="text-xs font-medium text-[#111827] truncate">
+                    {form.pageTitle || form.siteName || 'FF LALA HUB'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <ImageUploadField
+              label="Site Logo Image"
+              value={form.siteLogoUrl || ''}
+              onChange={(url) => setForm({ ...form, siteLogoUrl: url })}
+              aspect="logo"
+              maxWidth={800}
+              preserveAlphaPng
+              uploadLabel="Upload Logo (PNG/JPG/WebP/SVG)"
+              resetLabel="Reset Logo"
+              helperText="Navbar, Footer & Admin"
+            />
+            {form.siteLogoUrl && form.faviconUrl !== form.siteLogoUrl && (
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, faviconUrl: form.siteLogoUrl })}
+                className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+              >
+                + এই লোগোটিই Favicon হিসেবেও ব্যবহার করুন
+              </button>
+            )}
+          </div>
+          <ImageUploadField
+            label="Site Favicon (Browser & Search Tab Icon)"
+            value={form.faviconUrl || ''}
+            onChange={(url) => setForm({ ...form, faviconUrl: url })}
+            aspect="square"
+            maxWidth={256}
+            preserveAlphaPng
+            uploadLabel="Upload Favicon (PNG/WebP/SVG)"
+            resetLabel="Reset Favicon"
+            helperText="Browser tab & PWA icon"
+          />
+        </div>
+      </div>
+
       <div className="rounded-2xl bg-white border border-slate-200 shadow-xs p-4 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
             <h2 className="font-display text-lg font-bold text-[#111827]">Brand & Appearance</h2>
-            <p className="text-xs text-[#6B7280]">Customize website identity, accent color, logo, and favicon.</p>
+            <p className="text-xs text-[#6B7280]">Customize website identity, accent color, title, and footer note.</p>
           </div>
           <button
             type="submit"
@@ -224,37 +366,6 @@ export function SiteSettingsModule({
               Reset
             </button>
           </div>
-        </div>
-
-        {(form.siteLogoUrl?.trim().startsWith('/uploads/') ||
-          form.faviconUrl?.trim().startsWith('/uploads/')) && (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 leading-relaxed">
-            <strong>গুরুত্বপূর্ণ সতর্কতা:</strong> আপনার লোগো অথবা ফ্যাভিকনটি পুরনো লোকাল{' '}
-            <span className="font-mono">/uploads/</span> পাথে সংরক্ষিত আছে—এই কারণে Netlify লাইভ
-            ওয়েবসাইটে ডিফল্ট আইকন দেখাচ্ছে। নিচের <strong>Replace</strong> বাটনে ক্লিক করে ছবিটি
-            আবার আপলোড করুন এবং <strong>Save Site Settings</strong> চাপুন।
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <ImageUploadField
-            label="Site Logo Image"
-            value={form.siteLogoUrl || ''}
-            onChange={(url) => setForm({ ...form, siteLogoUrl: url })}
-            aspect="logo"
-            maxWidth={800}
-            preserveAlphaPng
-            helperText="Header wordmark / icon"
-          />
-          <ImageUploadField
-            label="Site Favicon"
-            value={form.faviconUrl || ''}
-            onChange={(url) => setForm({ ...form, faviconUrl: url })}
-            aspect="square"
-            maxWidth={256}
-            preserveAlphaPng
-            helperText="Browser tab icon"
-          />
         </div>
 
         <div>

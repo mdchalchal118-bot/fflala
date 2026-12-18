@@ -173,6 +173,21 @@ export function PublicLayout({
             {children}
           </motion.div>
         )}
+
+        <footer className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 mt-10 pt-6 border-t border-slate-200/80">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+            <Link
+              to="/"
+              className="inline-flex items-center hover:opacity-90 transition-opacity"
+            >
+              <BrandLogo siteName={siteName} logoUrl={siteLogoUrl} size="footer" />
+            </Link>
+            <p className="text-xs text-[#6B7280] leading-relaxed">
+              {settings.footerNote?.trim() ||
+                `© ${new Date().getFullYear()} ${siteName} — Official Tools & Services`}
+            </p>
+          </div>
+        </footer>
       </main>
 
       {/* Fixed Light Glass Bottom Navigation Bar */}

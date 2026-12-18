@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { ImagePlus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { ImagePlus, RefreshCw, RotateCcw, Upload } from 'lucide-react';
 import { SafeImage } from './SafeImage';
 import { useToast } from './Toast';
 import { compressAndUploadImage } from '../utils/imageUpload';
+import { formatBytes } from '../utils/validation';
 
 interface ImageUploadFieldProps {
   label: string;
@@ -12,7 +13,12 @@ interface ImageUploadFieldProps {
   maxWidth?: number;
   preserveAlphaPng?: boolean;
   helperText?: string;
+  uploadLabel?: string;
+  resetLabel?: string;
 }
+
+const ACCEPTED_LOGO_TYPES =
+  'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,.png,.jpg,.jpeg,.webp,.svg,.gif';
 
 export function ImageUploadField({
   label,
@@ -22,19 +28,25 @@ export function ImageUploadField({
   maxWidth = 1200,
   preserveAlphaPng = false,
   helperText,
+  uploadLabel,
+  resetLabel = 'Remove',
 }: ImageUploadFieldProps) {
   const { notify } = useToast();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
+    const rawSize = file.size;
     setUploading(true);
     setProgress(5);
+    setStatusNote(null);
+
     try {
       const result = await compressAndUploadImage(file, {
         maxWidth,
@@ -42,6 +54,17 @@ export function ImageUploadField({
         onProgress: (pct) => setProgress(pct),
       });
       onChange(result.url);
+
+      const wasCompressed = rawSize > result.sizeBytes * 1.15;
+      const summary = wasCompressed
+        ? `${file.name}: ${formatBytes(rawSize)} → অপ্টিমাইজড ${formatBytes(result.sizeBytes)}`
+        : `${file.name} (${formatBytes(result.sizeBytes)}) প্রস্তুত`;
+      setStatusNote(
+        result.usedLocalDataUrl
+          ? `${summary} · Save চাপলে ডাটাবেজে স্থায়ীভাবে সেভ হবে।`
+          : `${summary} · Firebase Storage-এ আপলোড সম্পন্ন — এখন Save দিন।`
+      );
+
       notify(
         'Image ready',
         'success',
@@ -92,7 +115,7 @@ export function ImageUploadField({
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-[#6B7280] gap-1">
                 <ImagePlus className="w-5 h-5 text-[#12B83B]" />
-                <span className="text-[11px]">No image</span>
+                <span className="text-[11px]">Default</span>
               </div>
             )}
           </div>
@@ -101,7 +124,7 @@ export function ImageUploadField({
             <input
               ref={inputRef}
               type="file"
-              accept="image/*"
+              accept={ACCEPTED_LOGO_TYPES}
               onChange={(e) => void handleFileSelect(e)}
               className="hidden"
             />
@@ -117,7 +140,7 @@ export function ImageUploadField({
                   ? `Uploading ${progress}%`
                   : value
                   ? 'Replace'
-                  : 'Upload from phone'}
+                  : uploadLabel || 'Upload from device'}
               </span>
             </button>
 
@@ -125,11 +148,14 @@ export function ImageUploadField({
               <button
                 type="button"
                 disabled={uploading}
-                onClick={() => onChange('')}
+                onClick={() => {
+                  onChange('');
+                  setStatusNote(null);
+                }}
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Remove</span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{resetLabel}</span>
               </button>
             )}
           </div>
@@ -144,20 +170,29 @@ export function ImageUploadField({
           </div>
         )}
 
+        {statusNote && (
+          <p className="text-[11px] font-medium text-[#0E8A2B] bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+            {statusNote}
+          </p>
+        )}
+
         <div>
           <label className="block text-[11px] font-medium text-[#6B7280] mb-1">
-            Or paste Image URL
+            Or paste Image URL / Path (Optional)
           </label>
           <input
             type="text"
             value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="https://..."
+            onChange={(e) => {
+              onChange(e.target.value);
+              setStatusNote(null);
+            }}
+            placeholder="https://... অথবা /icon-192x192.png"
             className="w-full px-3 py-2 min-h-[40px] rounded-xl bg-white border border-slate-300 text-xs font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
           />
           {value.trim().startsWith('/uploads/') && (
             <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-medium text-amber-900 leading-relaxed">
-              সতর্কতা: এই ছবিটি পুরনো <span className="font-mono">/uploads/</span> পাথে সেভ করা আছে, যা Netlify লাইভ সাইটে (fflala-site.netlify.app) দেখা যাবে না। এখনই উপরের <strong>Replace</strong> বাটনে ক্লিক করে ছবিটি পুনরায় আপলোড করুন এবং <strong>Save</strong> দিন।
+              সতর্কতা: এই ছবিটি পুরনো <span className="font-mono">/uploads/</span> পাথে সেভ করা আছে, যা Netlify লাইভ সাইটে দেখা যাবে না। এখনই উপরের <strong>Replace</strong> বাটনে ক্লিক করে ছবিটি পুনরায় আপলোড করুন এবং <strong>Save</strong> দিন।
             </div>
           )}
         </div>

@@ -67,7 +67,7 @@ export function isSafeUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/uploads/')) return true;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   if (trimmed.startsWith('data:image/')) return true;
   try {
     const parsed = new URL(trimmed);

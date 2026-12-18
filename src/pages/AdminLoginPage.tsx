@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ArrowLeft, Eye, EyeOff, Lock, LogIn, ShieldCheck } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../hooks/useAuth';
+import { useCmsState } from '../hooks/useCmsState';
 
 export function AdminLoginPage() {
+  const { cms } = useCmsState();
   const {
     authReady,
     adminChecking,
@@ -116,13 +119,20 @@ export function AdminLoginPage() {
         className="cyber-card cyber-card-green w-full max-w-md p-6 sm:p-8 space-y-6"
       >
         <div className="space-y-2">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] hover:text-[#12B83B] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Storefront
-          </Link>
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B5563] hover:text-[#12B83B] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Storefront
+            </Link>
+            <BrandLogo
+              siteName={cms.settings.siteName}
+              logoUrl={cms.settings.siteLogoUrl}
+              size="admin"
+            />
+          </div>
           <div className="flex items-center gap-2.5 pt-2">
             <div className="p-2.5 rounded-xl bg-[#12B83B]/10 text-[#12B83B]">
               <ShieldCheck className="w-5 h-5" />

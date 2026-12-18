@@ -37,20 +37,20 @@ export function BrandLogo({
   const { lead, tail } = splitBrandName(siteName);
 
   const imgSizeMap = {
-    header: 'h-7 sm:h-8 w-auto max-w-[140px]',
-    footer: 'h-7 w-auto max-w-[132px]',
-    admin: 'h-7 sm:h-8 w-auto max-w-[140px]',
+    header: 'h-7 sm:h-8 w-auto max-w-[116px] sm:max-w-[144px] shrink-0',
+    footer: 'h-6 sm:h-7 w-auto max-w-[112px] sm:max-w-[132px] shrink-0',
+    admin: 'h-7 sm:h-8 w-auto max-w-[116px] sm:max-w-[140px] shrink-0',
   };
 
   const textSizeMap = {
-    header: 'text-[17px] sm:text-xl',
+    header: 'text-[16px] sm:text-xl',
     footer: 'text-sm sm:text-base',
     admin: 'text-base sm:text-lg',
   };
 
   const wordmark = (
     <span
-      className={`font-display font-extrabold uppercase tracking-[-0.03em] leading-none whitespace-nowrap select-none ${textSizeMap[size]}`}
+      className={`font-display font-extrabold uppercase tracking-[-0.03em] leading-none whitespace-nowrap truncate select-none ${textSizeMap[size]}`}
     >
       <span style={{ color: 'var(--theme-accent-green)' }}>{lead}</span>
       {tail && <span className="text-[#111827] ml-1">{tail}</span>}
@@ -59,11 +59,17 @@ export function BrandLogo({
 
   if (validLogo) {
     return (
-      <span className={`inline-flex items-center gap-2.5 ${className}`}>
+      <span className={`inline-flex items-center gap-2 sm:gap-2.5 min-w-0 ${className}`}>
         <img
           src={logoUrl}
           alt={siteName}
+          decoding="async"
           referrerPolicy="no-referrer"
+          onLoad={(e) => {
+            if (e.currentTarget.naturalWidth === 0) {
+              setImgError(true);
+            }
+          }}
           onError={() => setImgError(true)}
           className={`${imgSizeMap[size]} object-contain select-none`}
         />
@@ -73,7 +79,7 @@ export function BrandLogo({
   }
 
   return (
-    <span className={`inline-flex items-center gap-2 ${className}`}>
+    <span className={`inline-flex items-center gap-2 min-w-0 ${className}`}>
       <span
         className="inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-[10px] border shrink-0"
         style={{
