@@ -19,7 +19,11 @@ export type TopupProductType =
   | 'MONTHLY_MEMBERSHIP'
   | 'CUSTOM';
 
-export type OrderType = 'FREE_FIRE_TOPUP' | 'GUILD_GLORY_BOT';
+export type OrderType = 'FREE_FIRE_TOPUP' | 'GUILD_GLORY_BOT' | 'TOOL_ACCESS';
+
+export type PricingMode = 'free' | 'paid';
+
+export type PaymentSmsProvider = 'bKash' | 'Nagad' | 'Rocket' | 'Other';
 
 export type OrderStatus =
   | 'Pending'
@@ -94,6 +98,9 @@ export interface Tool {
   badgeText?: string;
   buttonText?: string;
   detailsLink?: string;
+  pricingMode?: PricingMode;
+  price?: number;
+  currency?: string;
   sortOrder?: number;
   inStock?: boolean;
   status: ToolStatus;
@@ -130,6 +137,7 @@ export interface TopupProduct {
   diamondAmount?: number;
   bonusText?: string;
   description: string;
+  pricingMode?: PricingMode;
   price: number;
   oldPrice?: number;
   discountBadge?: string;
@@ -153,6 +161,7 @@ export interface GloryPackage {
   description: string;
   features?: string[];
   requirements?: string;
+  pricingMode?: PricingMode;
   price: number;
   oldPrice?: number;
   discountBadge?: string;
@@ -238,6 +247,10 @@ export interface Order {
   contactInfo: string;
   paymentMethod: string;
   paymentReference: string;
+  paymentClaimHash?: string;
+  paymentVerified?: boolean;
+  verifiedBy?: 'auto_sms' | 'admin' | 'free_claim';
+  matchedSmsId?: string;
   customerNotes?: string;
   internalNotes?: string;
   status: OrderStatus;
@@ -254,6 +267,33 @@ export interface OrderTracker {
   currency: string;
   status: OrderStatus;
   publicNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PaymentSmsRecord {
+  id: string;
+  provider: PaymentSmsProvider;
+  trxId: string;
+  amount: number;
+  senderNumber?: string;
+  rawMessage?: string;
+  receivedAt?: string;
+  claimHash: string;
+  status: 'unmatched' | 'matched' | 'ignored';
+  matchedOrderId?: string;
+  matchedOrderCode?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PaymentSmsClaim {
+  claimHash: string;
+  provider: PaymentSmsProvider;
+  amount: number;
+  status: 'available' | 'claimed';
+  claimedOrderCode?: string;
+  claimedOrderId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -359,6 +399,7 @@ export interface CmsStateSnapshot {
   gloryPackages: GloryPackage[];
   orders?: Order[];
   orderTrackers?: Record<string, OrderTracker>;
+  paymentSmsRecords?: PaymentSmsRecord[];
   messages?: ContactMessage[];
   notifications?: AdminNotification[];
   activityLog?: ActivityLogEntry[];

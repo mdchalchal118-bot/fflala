@@ -21,8 +21,8 @@ import { getEmptyCmsSnapshot } from '../services/cmsService';
 import {
   DEFAULT_BACKGROUND_MUSIC,
   DEFAULT_BANNER_SETTINGS,
-  DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
+  normalizePaymentSettings,
 } from '../services/seedData';
 import type {
   BannerSlideItem,
@@ -86,9 +86,63 @@ function normalizePublicSettings(raw?: Partial<WebsitePublicSettings> | null): W
   };
 }
 
+const PUBLIC_CMS_CACHE_KEY = 'lala_hub_public_cache_v1';
+
+function readCachedPublicSnapshot(): CmsStateSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_CMS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CmsStateSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const base = getEmptyCmsSnapshot();
+    return {
+      ...base,
+      settings: normalizePublicSettings(parsed.settings),
+      paymentSettings: normalizePaymentSettings(parsed.paymentSettings),
+      banners: Array.isArray(parsed.banners) ? parsed.banners : [],
+      categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+      tools: Array.isArray(parsed.tools) ? parsed.tools : [],
+      files: Array.isArray(parsed.files) ? parsed.files : [],
+      serviceCategories: Array.isArray(parsed.serviceCategories) ? parsed.serviceCategories : [],
+      topupProducts: Array.isArray(parsed.topupProducts) ? parsed.topupProducts : [],
+      gloryPackages: Array.isArray(parsed.gloryPackages) ? parsed.gloryPackages : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPublicSnapshot(snap: CmsStateSnapshot): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const compact: CmsStateSnapshot = {
+      settings: snap.settings,
+      paymentSettings: snap.paymentSettings,
+      banners: snap.banners,
+      categories: snap.categories,
+      tools: snap.tools,
+      files: snap.files,
+      serviceCategories: snap.serviceCategories,
+      topupProducts: snap.topupProducts,
+      gloryPackages: snap.gloryPackages,
+    };
+    window.localStorage.setItem(PUBLIC_CMS_CACHE_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota or private browsing restrictions
+  }
+}
+
 export function CmsProvider({ children }: { children: React.ReactNode }) {
-  const [cms, setCms] = useState<CmsStateSnapshot>(() => getEmptyCmsSnapshot());
-  const [loading, setLoading] = useState(true);
+  const initialCacheRef = useRef<CmsStateSnapshot | null | undefined>(undefined);
+  if (initialCacheRef.current === undefined) {
+    initialCacheRef.current = readCachedPublicSnapshot();
+  }
+
+  const [cms, setCms] = useState<CmsStateSnapshot>(
+    () => initialCacheRef.current || getEmptyCmsSnapshot()
+  );
+  const [loading, setLoading] = useState<boolean>(() => !initialCacheRef.current);
   const [isLocalFallback, setIsLocalFallback] = useState(false);
   const [firestoreLive, setFirestoreLive] = useState(false);
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
@@ -132,34 +186,38 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       const settings = normalizePublicSettings(
         settingsSnap.exists() ? (settingsSnap.data() as WebsitePublicSettings) : null
       );
-      const paymentSettings: PaymentSettings = paymentsSnap.exists()
-        ? { ...DEFAULT_PAYMENT_SETTINGS, ...(paymentsSnap.data() as PaymentSettings) }
-        : DEFAULT_PAYMENT_SETTINGS;
+      const paymentSettings: PaymentSettings = normalizePaymentSettings(
+        paymentsSnap.exists() ? (paymentsSnap.data() as PaymentSettings) : null
+      );
 
-      setCms((prev) => ({
-        ...prev,
-        settings,
-        paymentSettings,
-        banners: bannersSnap.docs
-          .map((d) => d.data() as BannerSlideItem)
-          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
-        categories: categoriesSnap.docs
-          .map((d) => d.data() as Category)
-          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
-        tools: toolsSnap.docs
-          .map((d) => d.data() as Tool)
-          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
-        files: filesSnap.docs.map((d) => d.data() as ManagedFile),
-        serviceCategories: serviceCatsSnap.docs
-          .map((d) => d.data() as ServiceCategoryCard)
-          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
-        topupProducts: topupsSnap.docs
-          .map((d) => d.data() as TopupProduct)
-          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
-        gloryPackages: glorySnap.docs
-          .map((d) => d.data() as GloryPackage)
-          .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
-      }));
+      setCms((prev) => {
+        const next: CmsStateSnapshot = {
+          ...prev,
+          settings,
+          paymentSettings,
+          banners: bannersSnap.docs
+            .map((d) => d.data() as BannerSlideItem)
+            .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+          categories: categoriesSnap.docs
+            .map((d) => d.data() as Category)
+            .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+          tools: toolsSnap.docs
+            .map((d) => d.data() as Tool)
+            .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+          files: filesSnap.docs.map((d) => d.data() as ManagedFile),
+          serviceCategories: serviceCatsSnap.docs
+            .map((d) => d.data() as ServiceCategoryCard)
+            .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+          topupProducts: topupsSnap.docs
+            .map((d) => d.data() as TopupProduct)
+            .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+          gloryPackages: glorySnap.docs
+            .map((d) => d.data() as GloryPackage)
+            .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)),
+        };
+        writeCachedPublicSnapshot(next);
+        return next;
+      });
       setFirestoreLive(true);
       setIsLocalFallback(false);
       setFirestoreError(null);
@@ -265,7 +323,15 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
     const safetyTimeoutId = window.setTimeout(() => {
       setLoading(false);
-    }, 6000);
+    }, 2000);
+
+    const updateCmsAndCache = (updater: (prev: CmsStateSnapshot) => CmsStateSnapshot) => {
+      setCms((prev) => {
+        const next = updater(prev);
+        writeCachedPublicSnapshot(next);
+        return next;
+      });
+    };
 
     const logSnapshotError = (label: string, key: string, err: unknown) => {
       console.error(`Firestore live listener error (${label}):`, err);
@@ -293,7 +359,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             setIsLocalFallback(false);
             setFirestoreError(null);
             setLastSyncedAt(Date.now());
-            setCms((prev) => ({
+            updateCmsAndCache((prev) => ({
               ...prev,
               settings: mergedSettings,
             }));
@@ -308,11 +374,9 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           doc(db, 'website_settings', 'payments'),
           (snap) => {
             const raw = snap.exists() ? (snap.data() as PaymentSettings) : null;
-            setCms((prev) => ({
+            updateCmsAndCache((prev) => ({
               ...prev,
-              paymentSettings: raw
-                ? { ...DEFAULT_PAYMENT_SETTINGS, ...raw }
-                : DEFAULT_PAYMENT_SETTINGS,
+              paymentSettings: normalizePaymentSettings(raw),
             }));
             markSettled('payments');
           },
@@ -327,7 +391,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as BannerSlideItem)
               .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-            setCms((prev) => ({ ...prev, banners: list }));
+            updateCmsAndCache((prev) => ({ ...prev, banners: list }));
             markSettled('banners');
           },
           (err) => logSnapshotError('banners', 'banners', err)
@@ -341,7 +405,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as Category)
               .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-            setCms((prev) => ({ ...prev, categories: list }));
+            updateCmsAndCache((prev) => ({ ...prev, categories: list }));
             markSettled('categories');
           },
           (err) => logSnapshotError('categories', 'categories', err)
@@ -360,7 +424,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as Tool)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            setCms((prev) => ({ ...prev, tools: list }));
+            updateCmsAndCache((prev) => ({ ...prev, tools: list }));
             markSettled('tools');
           },
           (err) => logSnapshotError('tools', 'tools', err)
@@ -372,7 +436,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           query(collection(db, 'files'), where('visibility', '==', 'PUBLIC'), limit(100)),
           (snap) => {
             const list = snap.docs.map((d) => d.data() as ManagedFile);
-            setCms((prev) => ({ ...prev, files: list }));
+            updateCmsAndCache((prev) => ({ ...prev, files: list }));
             markSettled('files');
           },
           (err) => logSnapshotError('files', 'files', err)
@@ -386,7 +450,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as ServiceCategoryCard)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            setCms((prev) => ({ ...prev, serviceCategories: list }));
+            updateCmsAndCache((prev) => ({ ...prev, serviceCategories: list }));
             markSettled('serviceCategories');
           },
           (err) => logSnapshotError('service_categories', 'serviceCategories', err)
@@ -400,7 +464,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as TopupProduct)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            setCms((prev) => ({ ...prev, topupProducts: list }));
+            updateCmsAndCache((prev) => ({ ...prev, topupProducts: list }));
             markSettled('topupProducts');
           },
           (err) => logSnapshotError('topup_products', 'topupProducts', err)
@@ -414,7 +478,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             const list = snap.docs
               .map((d) => d.data() as GloryPackage)
               .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
-            setCms((prev) => ({ ...prev, gloryPackages: list }));
+            updateCmsAndCache((prev) => ({ ...prev, gloryPackages: list }));
             markSettled('gloryPackages');
           },
           (err) => logSnapshotError('glory_packages', 'gloryPackages', err)

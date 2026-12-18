@@ -27,6 +27,7 @@ import { useToast } from '../../components/Toast';
 import { formatCmsSaveError, saveAdminCmsState } from '../../services/cmsService';
 import type {
   GloryPackage,
+  PricingMode,
   ServiceCategoryCard,
   TopupProduct,
   TopupProductType,
@@ -42,6 +43,7 @@ interface UnifiedPackageItem {
   subtitle: string;
   description: string;
   price: number;
+  pricingMode: PricingMode;
   oldPrice?: number;
   discountBadge?: string;
   buttonText?: string;
@@ -65,6 +67,7 @@ interface PackageFormState {
   gloryTarget: string;
   estimatedTime: string;
   description: string;
+  pricingMode: PricingMode;
   price: number;
   oldPrice: string;
   discountBadge: string;
@@ -198,6 +201,7 @@ export function ServicesPackagesModule({
       name: p.name,
       subtitle: p.bonusText || p.productType,
       description: p.description,
+      pricingMode: p.pricingMode === 'free' || Number(p.price) <= 0 ? 'free' : 'paid',
       price: p.price,
       oldPrice: p.oldPrice,
       discountBadge: p.discountBadge,
@@ -219,6 +223,7 @@ export function ServicesPackagesModule({
       name: g.name,
       subtitle: `${g.gloryTarget} · ${g.estimatedTime}`,
       description: g.description,
+      pricingMode: g.pricingMode === 'free' || Number(g.price) <= 0 ? 'free' : 'paid',
       price: g.price,
       oldPrice: g.oldPrice,
       discountBadge: g.discountBadge,
@@ -467,6 +472,7 @@ export function ServicesPackagesModule({
       gloryTarget: '+10,000 Guild Glory',
       estimatedTime: '12-24 Hours',
       description: '',
+      pricingMode: 'paid',
       price: 100,
       oldPrice: '',
       discountBadge: '',
@@ -494,6 +500,7 @@ export function ServicesPackagesModule({
         gloryTarget: '',
         estimatedTime: '',
         description: p.description,
+        pricingMode: p.pricingMode === 'free' || Number(p.price) <= 0 ? 'free' : 'paid',
         price: p.price,
         oldPrice: p.oldPrice ? String(p.oldPrice) : '',
         discountBadge: p.discountBadge || '',
@@ -517,6 +524,7 @@ export function ServicesPackagesModule({
         gloryTarget: g.gloryTarget,
         estimatedTime: g.estimatedTime,
         description: g.description,
+        pricingMode: g.pricingMode === 'free' || Number(g.price) <= 0 ? 'free' : 'paid',
         price: g.price,
         oldPrice: g.oldPrice ? String(g.oldPrice) : '',
         discountBadge: g.discountBadge || '',
@@ -535,9 +543,15 @@ export function ServicesPackagesModule({
   async function handleSaveForm(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
+    if (form.pricingMode === 'paid' && (!Number.isFinite(Number(form.price)) || Number(form.price) <= 0)) {
+      notify('Valid price required', 'error', 'Paid packages must have price greater than 0.');
+      return;
+    }
     setSaving(true);
     try {
       const parsedOldPrice = form.oldPrice.trim() ? Number(form.oldPrice) : undefined;
+      const effectivePrice =
+        form.pricingMode === 'free' ? 0 : Math.max(1, Number(form.price) || 1);
       if (form.kind === 'topup') {
         const id = form.id || `ff-${Date.now()}`;
         const nextRecord: TopupProduct = {
@@ -547,7 +561,8 @@ export function ServicesPackagesModule({
           serviceCategoryId: form.serviceCategoryId,
           bonusText: form.bonusText.trim() || undefined,
           description: form.description.trim(),
-          price: Math.max(1, Number(form.price) || 1),
+          pricingMode: form.pricingMode,
+          price: effectivePrice,
           oldPrice: parsedOldPrice && parsedOldPrice > 0 ? parsedOldPrice : undefined,
           discountBadge: form.discountBadge.trim() || undefined,
           buttonText: form.buttonText.trim() || undefined,
@@ -575,7 +590,8 @@ export function ServicesPackagesModule({
           gloryTarget: form.gloryTarget.trim() || '+10,000 Guild Glory',
           estimatedTime: form.estimatedTime.trim() || '12-24 Hours',
           description: form.description.trim(),
-          price: Math.max(1, Number(form.price) || 1),
+          pricingMode: form.pricingMode,
+          price: effectivePrice,
           oldPrice: parsedOldPrice && parsedOldPrice > 0 ? parsedOldPrice : undefined,
           discountBadge: form.discountBadge.trim() || undefined,
           buttonText: form.buttonText.trim() || undefined,
@@ -1357,13 +1373,21 @@ export function ServicesPackagesModule({
                             {item.name}
                           </h3>
                           <div className="flex items-baseline gap-2 tabular-nums">
-                            <span className="font-display text-sm font-extrabold text-[#12B83B]">
-                              {item.price} {item.currency}
-                            </span>
-                            {item.oldPrice && item.oldPrice > item.price && (
-                              <span className="text-xs text-[#9CA3AF] line-through">
-                                {item.oldPrice} {item.currency}
+                            {item.pricingMode === 'free' || item.price <= 0 ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#0E8A2B] border border-emerald-200 text-xs font-extrabold">
+                                FREE
                               </span>
+                            ) : (
+                              <>
+                                <span className="font-display text-sm font-extrabold text-[#12B83B]">
+                                  {item.price} {item.currency}
+                                </span>
+                                {item.oldPrice && item.oldPrice > item.price && (
+                                  <span className="text-xs text-[#9CA3AF] line-through">
+                                    {item.oldPrice} {item.currency}
+                                  </span>
+                                )}
+                              </>
                             )}
                           </div>
                         </div>
@@ -1816,16 +1840,68 @@ export function ServicesPackagesModule({
                   />
                 </div>
 
+                {/* Free vs Paid Pricing Mode */}
+                <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827]">
+                      Pricing Mode (ফ্রি নাকি পেইড)
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 w-48">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            pricingMode: 'free',
+                            price: 0,
+                            buttonText:
+                              form.buttonText === 'Purchase' ? 'Claim Free' : form.buttonText,
+                          })
+                        }
+                        className={`min-h-[34px] rounded-lg border text-xs font-semibold cursor-pointer ${
+                          form.pricingMode === 'free'
+                            ? 'bg-[#12B83B] text-white border-[#12B83B]'
+                            : 'bg-white text-[#4B5563] border-slate-200'
+                        }`}
+                      >
+                        Free (0 BDT)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            pricingMode: 'paid',
+                            price: form.price > 0 ? form.price : 100,
+                            buttonText:
+                              form.buttonText === 'Claim Free' ? 'Purchase' : form.buttonText,
+                          })
+                        }
+                        className={`min-h-[34px] rounded-lg border text-xs font-semibold cursor-pointer ${
+                          form.pricingMode === 'paid'
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                            : 'bg-white text-[#4B5563] border-slate-200'
+                        }`}
+                      >
+                        Paid (Instant Pay)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#374151] mb-1">Price *</label>
+                    <label className="block text-xs font-semibold text-[#374151] mb-1">
+                      Price {form.pricingMode === 'free' ? '(Free)' : '*'}
+                    </label>
                     <input
                       type="number"
-                      min={1}
-                      required
-                      value={form.price}
+                      min={form.pricingMode === 'free' ? 0 : 1}
+                      required={form.pricingMode === 'paid'}
+                      disabled={form.pricingMode === 'free'}
+                      value={form.pricingMode === 'free' ? 0 : form.price}
                       onChange={(e) => setForm({ ...form, price: Number(e.target.value) })}
-                      className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm font-bold text-[#111827]"
+                      className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-sm font-bold text-[#111827] disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -1835,10 +1911,11 @@ export function ServicesPackagesModule({
                     <input
                       type="number"
                       min={0}
+                      disabled={form.pricingMode === 'free'}
                       value={form.oldPrice}
                       onChange={(e) => setForm({ ...form, oldPrice: e.target.value })}
                       placeholder="Struck-through"
-                      className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
+                      className="w-full px-3 min-h-[42px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827] disabled:opacity-60"
                     />
                   </div>
                   <div>

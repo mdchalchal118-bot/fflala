@@ -8,6 +8,7 @@ import {
   getDocsFromServer,
   increment,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -36,11 +37,15 @@ import type {
   OrderTracker,
   OrderType,
   PaymentSettings,
+  PaymentSmsClaim,
+  PaymentSmsProvider,
+  PaymentSmsRecord,
   ServiceCategoryCard,
   Tool,
   TopupProduct,
   WebsitePublicSettings,
 } from '../types';
+import { computePaymentClaimHash, normalizeTrxId } from '../utils/paymentSmsParser';
 import {
   formatBytes,
   generateOrderCode,
@@ -56,6 +61,7 @@ import {
   DEFAULT_BANNER_SETTINGS,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
+  normalizePaymentSettings,
 } from './seedData';
 
 export async function verifyFirebaseLiveConnection(): Promise<{
@@ -206,6 +212,9 @@ export async function saveTool(
       badgeText: sanitizeString(input.badgeText || '', 40),
       buttonText: sanitizeString(input.buttonText || '', 40),
       detailsLink: sanitizeString(input.detailsLink || '', 600),
+      pricingMode: input.pricingMode === 'paid' ? 'paid' : 'free',
+      price: input.pricingMode === 'paid' ? Math.max(0, Number(input.price) || 0) : 0,
+      currency: sanitizeString(input.currency || 'BDT', 12) || 'BDT',
       sortOrder: Number(input.sortOrder) || 0,
       inStock: input.inStock !== false,
       status: input.status,
@@ -531,6 +540,10 @@ export async function saveTopupProduct(
   const id = sanitizeId(input.id || input.name);
   const path = `topup_products/${id}`;
   try {
+    const pricingMode =
+      input.pricingMode === 'free' || (input.pricingMode !== 'paid' && Number(input.price) <= 0)
+        ? 'free'
+        : 'paid';
     const payload: Record<string, unknown> = {
       id,
       name: sanitizeString(input.name, 120),
@@ -539,7 +552,8 @@ export async function saveTopupProduct(
       diamondAmount: Math.max(0, Number(input.diamondAmount) || 0),
       bonusText: sanitizeString(input.bonusText || '', 120),
       description: sanitizeString(input.description, 1000),
-      price: Math.max(0, Number(input.price) || 0),
+      pricingMode,
+      price: pricingMode === 'free' ? 0 : Math.max(0, Number(input.price) || 0),
       ...(input.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(input.oldPrice) || 0) } : {}),
       discountBadge: sanitizeString(input.discountBadge || '', 32),
       buttonText: sanitizeString(input.buttonText || '', 40),
@@ -598,6 +612,10 @@ export async function saveGloryPackage(
   const id = sanitizeId(input.id || input.name);
   const path = `glory_packages/${id}`;
   try {
+    const pricingMode =
+      input.pricingMode === 'free' || (input.pricingMode !== 'paid' && Number(input.price) <= 0)
+        ? 'free'
+        : 'paid';
     const payload: Record<string, unknown> = {
       id,
       name: sanitizeString(input.name, 120),
@@ -607,7 +625,8 @@ export async function saveGloryPackage(
       description: sanitizeString(input.description, 1500),
       features: (input.features || []).map((f) => sanitizeString(f, 180)).filter(Boolean).slice(0, 10),
       requirements: sanitizeString(input.requirements || '', 500),
-      price: Math.max(0, Number(input.price) || 0),
+      pricingMode,
+      price: pricingMode === 'free' ? 0 : Math.max(0, Number(input.price) || 0),
       ...(input.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(input.oldPrice) || 0) } : {}),
       discountBadge: sanitizeString(input.discountBadge || '', 32),
       buttonText: sanitizeString(input.buttonText || '', 40),
@@ -639,7 +658,7 @@ export async function deleteGloryPackage(packageId: string): Promise<void> {
 }
 
 // -----------------------------------------------------------------------------
-// Orders & PII-Isolated Public Order Trackers
+// Orders & PII-Isolated Public Order Trackers + Instant Pay SMS Verification
 // -----------------------------------------------------------------------------
 export async function createOrderAtomic(input: {
   orderType: OrderType;
@@ -654,53 +673,125 @@ export async function createOrderAtomic(input: {
   paymentMethod: string;
   paymentReference: string;
   customerNotes?: string;
-}): Promise<{ orderId: string; orderCode: string }> {
+}): Promise<{ orderId: string; orderCode: string; status: OrderStatus; paymentVerified: boolean }> {
   const orderId = sanitizeId(`ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   const orderCode = generateOrderCode();
   const notifId = sanitizeId(`notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const cleanAmount = Math.max(0, Math.round((Number(input.amount) || 0) * 100) / 100);
+  const isFreeOrder = cleanAmount === 0;
+  const cleanPaymentRef = isFreeOrder
+    ? sanitizeString(input.paymentReference || 'FREE_CLAIM', 120) || 'FREE_CLAIM'
+    : sanitizeString(input.paymentReference, 120);
+  const cleanPaymentMethod = isFreeOrder
+    ? sanitizeString(input.paymentMethod || 'FREE', 60) || 'FREE'
+    : sanitizeString(input.paymentMethod, 60);
+
+  let initialStatus: OrderStatus = 'Pending';
+  let paymentVerified = false;
+  let verifiedBy: Order['verifiedBy'] = isFreeOrder ? 'free_claim' : undefined;
+  let claimHash: string | undefined;
+  let matchedClaimRef: DocumentReference | null = null;
+
+  if (!isFreeOrder) {
+    const normalizedTrx = normalizeTrxId(cleanPaymentRef);
+    if (normalizedTrx.length >= 4) {
+      try {
+        claimHash = await computePaymentClaimHash(normalizedTrx, cleanAmount);
+        const claimRef = doc(db, 'payment_sms_claims', claimHash);
+        const claimSnap = await getDocFromServer(claimRef);
+        if (claimSnap.exists()) {
+          const claimData = claimSnap.data() as PaymentSmsClaim;
+          if (
+            claimData.status === 'available' &&
+            Math.abs(Number(claimData.amount) - cleanAmount) < 0.01
+          ) {
+            initialStatus = 'Confirmed';
+            paymentVerified = true;
+            verifiedBy = 'auto_sms';
+            matchedClaimRef = claimRef;
+          }
+        }
+      } catch {
+        // Claim lookup unavailable/offline; gracefully queue in Pending Verification
+      }
+    }
+  }
+
+  const cleanUid = sanitizeString(input.gameUidOrGuildId, 64) || 'N/A';
+  const cleanCustomerName = sanitizeString(input.customerName, 120) || 'Player';
+  const rawContact = sanitizeString(input.contactInfo, 160);
+  const cleanContactInfo =
+    rawContact.length >= 3 ? rawContact : sanitizeString(`UID: ${cleanUid}`, 160);
 
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
 
-    batch.set(doc(db, 'orders', orderId), {
+    const orderPayload: Record<string, unknown> = {
       id: orderId,
       orderCode,
       orderType: input.orderType,
       productId: sanitizeId(input.productId),
       productName: sanitizeString(input.productName, 160),
-      amount: Math.max(1, Number(input.amount) || 1),
+      amount: cleanAmount,
       currency: sanitizeString(input.currency || 'BDT', 12),
-      customerName: sanitizeString(input.customerName, 120),
-      gameUidOrGuildId: sanitizeString(input.gameUidOrGuildId, 64),
+      customerName: cleanCustomerName,
+      gameUidOrGuildId: cleanUid,
       guildDetails: sanitizeString(input.guildDetails || '', 400),
-      contactInfo: sanitizeString(input.contactInfo, 160),
-      paymentMethod: sanitizeString(input.paymentMethod, 60),
-      paymentReference: sanitizeString(input.paymentReference, 120),
+      contactInfo: cleanContactInfo,
+      paymentMethod: cleanPaymentMethod,
+      paymentReference: cleanPaymentRef,
+      paymentVerified,
+      ...(claimHash ? { paymentClaimHash: claimHash } : {}),
+      ...(verifiedBy ? { verifiedBy } : {}),
       customerNotes: sanitizeString(input.customerNotes || '', 500),
       internalNotes: '',
-      status: 'Pending' as OrderStatus,
+      status: initialStatus,
       createdAt: now,
       updatedAt: now,
-    });
+    };
+
+    batch.set(doc(db, 'orders', orderId), orderPayload);
+
+    const publicNote = isFreeOrder
+      ? 'Free claim submitted. No payment required.'
+      : paymentVerified
+      ? 'Instant Pay verified automatically via matched SMS TrxID & amount.'
+      : 'Payment submitted to Pending Verification Queue. Waiting for live sync or Admin review.';
 
     batch.set(doc(db, 'order_trackers', orderCode), {
       orderCode,
       orderId,
       orderType: input.orderType,
       productName: sanitizeString(input.productName, 160),
-      amount: Math.max(1, Number(input.amount) || 1),
+      amount: cleanAmount,
       currency: sanitizeString(input.currency || 'BDT', 12),
-      status: 'Pending' as OrderStatus,
-      publicNote: 'Order received. Pending manual payment verification by Admin.',
+      status: initialStatus,
+      publicNote,
       createdAt: now,
       updatedAt: now,
     });
 
+    if (matchedClaimRef) {
+      batch.update(matchedClaimRef, {
+        status: 'claimed',
+        claimedOrderCode: orderCode,
+        claimedOrderId: orderId,
+        updatedAt: now,
+      });
+    }
+
+    const typeTitle =
+      input.orderType === 'FREE_FIRE_TOPUP'
+        ? 'Top-Up'
+        : input.orderType === 'GUILD_GLORY_BOT'
+        ? 'Guild Glory'
+        : 'Tool Access';
+
     batch.set(doc(db, 'notifications', notifId), {
       id: notifId,
-      title: `New ${input.orderType === 'FREE_FIRE_TOPUP' ? 'Top-Up' : 'Guild Glory'} Order`,
-      message: `${orderCode} · ${sanitizeString(input.productName, 100)} (${input.amount} ${input.currency})`,
+      title: `${paymentVerified ? 'Auto-Verified ' : 'New '}${typeTitle} Order`,
+      message: `${orderCode} · ${sanitizeString(input.productName, 90)} (${isFreeOrder ? 'FREE' : `${cleanAmount} ${input.currency}`})`,
       type: 'order',
       isRead: false,
       relatedId: orderId,
@@ -708,7 +799,7 @@ export async function createOrderAtomic(input: {
     });
 
     await batch.commit();
-    return { orderId, orderCode };
+    return { orderId, orderCode, status: initialStatus, paymentVerified };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
   }
@@ -724,6 +815,27 @@ export async function lookupOrderTracker(orderCode: string): Promise<OrderTracke
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export function subscribeOrderTracker(
+  orderCode: string,
+  onUpdate: (tracker: OrderTracker | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const cleanCode = orderCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!cleanCode || cleanCode.length < 6) {
+    onUpdate(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'order_trackers', cleanCode),
+    (snap) => {
+      onUpdate(snap.exists() ? (snap.data() as OrderTracker) : null);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
 }
 
 export async function fetchOrdersAdmin(): Promise<Order[]> {
@@ -746,9 +858,15 @@ export async function updateOrderStatusAtomic(params: {
   try {
     const batch = writeBatch(db);
     const now = serverTimestamp();
+    const isApprovedState =
+      params.status === 'Confirmed' ||
+      params.status === 'Processing' ||
+      params.status === 'Completed';
 
     batch.update(doc(db, 'orders', params.orderId), {
       status: params.status,
+      paymentVerified: isApprovedState,
+      ...(isApprovedState ? { verifiedBy: 'admin' } : {}),
       internalNotes: sanitizeString(params.internalNotes || '', 1000),
       updatedAt: now,
     });
@@ -771,6 +889,285 @@ export async function updateOrderStatusAtomic(params: {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${params.orderId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Instant Pay SMS Records & Auto-Verification Sync (Admin Only)
+// -----------------------------------------------------------------------------
+export async function fetchPaymentSmsRecordsAdmin(): Promise<PaymentSmsRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'payment_sms_records'),
+      orderBy('createdAt', 'desc'),
+      limit(150)
+    );
+    const snap = await getDocsLive(q);
+    return snap.docs.map((d) => d.data() as PaymentSmsRecord);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'payment_sms_records');
+  }
+}
+
+function providersCompatible(orderMethod: string, smsProvider: PaymentSmsProvider): boolean {
+  if (smsProvider === 'Other') return true;
+  const normalizedOrder = orderMethod.toLowerCase();
+  const normalizedSms = smsProvider.toLowerCase();
+  if (normalizedOrder.includes(normalizedSms)) return true;
+  // Treat generic manual channel names gracefully if provider label wasn't standard
+  return !normalizedOrder.includes('bkash') && !normalizedOrder.includes('nagad') && !normalizedOrder.includes('rocket');
+}
+
+export async function autoMatchPendingOrdersWithSms(): Promise<{
+  matchedCount: number;
+  matchedCodes: string[];
+}> {
+  if (!auth.currentUser) {
+    throw new Error('Admin authentication required to sync pending queue.');
+  }
+
+  try {
+    const [pendingOrdersSnap, unmatchedSmsSnap] = await Promise.all([
+      getDocsFromServer(
+        query(
+          collection(db, 'orders'),
+          where('status', 'in', ['Pending', 'Payment Review']),
+          limit(150)
+        )
+      ),
+      getDocsFromServer(
+        query(
+          collection(db, 'payment_sms_records'),
+          where('status', '==', 'unmatched'),
+          limit(150)
+        )
+      ),
+    ]);
+
+    const pendingOrders = pendingOrdersSnap.docs
+      .map((d) => d.data() as Order)
+      .filter((o) => Number(o.amount) > 0 && normalizeTrxId(o.paymentReference).length >= 4);
+    const unmatchedSms = unmatchedSmsSnap.docs.map((d) => d.data() as PaymentSmsRecord);
+
+    if (pendingOrders.length === 0 || unmatchedSms.length === 0) {
+      return { matchedCount: 0, matchedCodes: [] };
+    }
+
+    const usedSmsIds = new Set<string>();
+    const matchedCodes: string[] = [];
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    for (const order of pendingOrders) {
+      const orderTrx = normalizeTrxId(order.paymentReference);
+      const orderAmt = Number(order.amount);
+
+      const candidate = unmatchedSms.find(
+        (sms) =>
+          !usedSmsIds.has(sms.id) &&
+          normalizeTrxId(sms.trxId) === orderTrx &&
+          Math.abs(Number(sms.amount) - orderAmt) < 0.01 &&
+          providersCompatible(order.paymentMethod || '', sms.provider)
+      );
+
+      if (!candidate) continue;
+      usedSmsIds.add(candidate.id);
+      matchedCodes.push(order.orderCode);
+
+      batch.update(doc(db, 'orders', order.id), {
+        status: 'Confirmed' as OrderStatus,
+        paymentVerified: true,
+        verifiedBy: 'auto_sms',
+        matchedSmsId: candidate.id,
+        paymentClaimHash: candidate.claimHash,
+        updatedAt: now,
+      });
+
+      const trackerRef = doc(db, 'order_trackers', order.orderCode);
+      const trackerSnap = await getDoc(trackerRef);
+      if (trackerSnap.exists()) {
+        batch.update(trackerRef, {
+          status: 'Confirmed' as OrderStatus,
+          publicNote: 'Instant Pay verified automatically via matched SMS TrxID & amount.',
+          updatedAt: now,
+        });
+      }
+
+      batch.update(doc(db, 'payment_sms_records', candidate.id), {
+        status: 'matched',
+        matchedOrderId: order.id,
+        matchedOrderCode: order.orderCode,
+        updatedAt: now,
+      });
+
+      const claimRef = doc(db, 'payment_sms_claims', candidate.claimHash);
+      const claimSnap = await getDoc(claimRef);
+      if (claimSnap.exists()) {
+        batch.update(claimRef, {
+          status: 'claimed',
+          claimedOrderId: order.id,
+          claimedOrderCode: order.orderCode,
+          updatedAt: now,
+        });
+      }
+    }
+
+    if (matchedCodes.length > 0) {
+      await batch.commit();
+    }
+
+    return { matchedCount: matchedCodes.length, matchedCodes };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'payment_sms_records');
+  }
+}
+
+export async function addPaymentSmsRecordsBatch(
+  inputs: Array<{
+    provider: PaymentSmsProvider;
+    trxId: string;
+    amount: number;
+    senderNumber?: string;
+    rawMessage?: string;
+    receivedAt?: string;
+  }>
+): Promise<{ added: number; skippedDuplicates: number; matchedCount: number; matchedCodes: string[] }> {
+  if (!auth.currentUser) {
+    throw new Error('Admin authentication required to save SMS records.');
+  }
+
+  let added = 0;
+  let skippedDuplicates = 0;
+
+  try {
+    const existingSnap = await getDocsFromServer(
+      query(collection(db, 'payment_sms_records'), limit(200))
+    );
+    const existingHashes = new Set(
+      existingSnap.docs.map((d) => (d.data() as PaymentSmsRecord).claimHash)
+    );
+
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    for (const item of inputs) {
+      const cleanTrx = normalizeTrxId(item.trxId);
+      const cleanAmount = Math.round(Number(item.amount) * 100) / 100;
+      if (cleanTrx.length < 4 || !Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+        continue;
+      }
+
+      const claimHash = await computePaymentClaimHash(cleanTrx, cleanAmount);
+      if (existingHashes.has(claimHash)) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      existingHashes.add(claimHash);
+
+      const recordId = sanitizeId(`sms-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+      const smsPayload: Record<string, unknown> = {
+        id: recordId,
+        provider: item.provider,
+        trxId: sanitizeString(cleanTrx, 40),
+        amount: cleanAmount,
+        ...(item.senderNumber ? { senderNumber: sanitizeString(item.senderNumber, 32) } : {}),
+        ...(item.rawMessage ? { rawMessage: sanitizeString(item.rawMessage, 600) } : {}),
+        ...(item.receivedAt ? { receivedAt: sanitizeString(item.receivedAt, 60) } : {}),
+        claimHash,
+        status: 'unmatched',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      batch.set(doc(db, 'payment_sms_records', recordId), smsPayload);
+
+      const claimRef = doc(db, 'payment_sms_claims', claimHash);
+      const claimSnap = await getDoc(claimRef);
+      if (!claimSnap.exists()) {
+        batch.set(claimRef, {
+          claimHash,
+          provider: item.provider,
+          amount: cleanAmount,
+          status: 'available',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      added += 1;
+    }
+
+    if (added > 0) {
+      await batch.commit();
+    }
+
+    const syncRes = await autoMatchPendingOrdersWithSms();
+    return {
+      added,
+      skippedDuplicates,
+      matchedCount: syncRes.matchedCount,
+      matchedCodes: syncRes.matchedCodes,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'payment_sms_records');
+  }
+}
+
+export async function updatePaymentSmsStatus(
+  record: PaymentSmsRecord,
+  status: 'unmatched' | 'ignored'
+): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Admin authentication required.');
+  }
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    batch.update(doc(db, 'payment_sms_records', record.id), {
+      status,
+      updatedAt: now,
+    });
+
+    const claimRef = doc(db, 'payment_sms_claims', record.claimHash);
+    const claimSnap = await getDoc(claimRef);
+    if (status === 'ignored') {
+      if (claimSnap.exists() && (claimSnap.data() as PaymentSmsClaim).status !== 'claimed') {
+        batch.delete(claimRef);
+      }
+    } else if (!claimSnap.exists()) {
+      batch.set(claimRef, {
+        claimHash: record.claimHash,
+        provider: record.provider,
+        amount: record.amount,
+        status: 'available',
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `payment_sms_records/${record.id}`);
+  }
+}
+
+export async function deletePaymentSmsRecord(record: PaymentSmsRecord): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Admin authentication required.');
+  }
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'payment_sms_records', record.id));
+
+    const claimRef = doc(db, 'payment_sms_claims', record.claimHash);
+    const claimSnap = await getDoc(claimRef);
+    if (claimSnap.exists() && (claimSnap.data() as PaymentSmsClaim).status !== 'claimed') {
+      batch.delete(claimRef);
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `payment_sms_records/${record.id}`);
   }
 }
 
@@ -814,8 +1211,7 @@ export async function fetchPublicSettings(): Promise<WebsitePublicSettings> {
 export async function fetchPaymentSettings(): Promise<PaymentSettings> {
   try {
     const snap = await getDocLive(doc(db, 'website_settings', 'payments'));
-    if (!snap.exists()) return DEFAULT_PAYMENT_SETTINGS;
-    return { ...DEFAULT_PAYMENT_SETTINGS, ...(snap.data() as PaymentSettings) };
+    return normalizePaymentSettings(snap.exists() ? (snap.data() as PaymentSettings) : null);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'website_settings/payments');
   }
@@ -1082,6 +1478,7 @@ export async function fetchFullAdminSnapshotFromFirestore(): Promise<CmsStateSna
     topupProducts,
     gloryPackages,
     orders,
+    paymentSmsRecords,
     messages,
     notifications,
   ] = await Promise.all([
@@ -1095,6 +1492,7 @@ export async function fetchFullAdminSnapshotFromFirestore(): Promise<CmsStateSna
     fetchTopupProducts(true),
     fetchGloryPackages(true),
     fetchOrdersAdmin(),
+    fetchPaymentSmsRecordsAdmin(),
     fetchContactMessagesAdmin(),
     fetchNotificationsAdmin(),
   ]);
@@ -1110,6 +1508,7 @@ export async function fetchFullAdminSnapshotFromFirestore(): Promise<CmsStateSna
     topupProducts,
     gloryPackages,
     orders,
+    paymentSmsRecords,
     messages,
     notifications,
     activityLog: [],
@@ -1166,9 +1565,9 @@ export async function fetchPublicSnapshotFromFirestore(): Promise<CmsStateSnapsh
       ...(rawSettings?.backgroundMusic || {}),
     },
   };
-  const paymentSettings: PaymentSettings = paymentsSnap.exists()
-    ? { ...DEFAULT_PAYMENT_SETTINGS, ...(paymentsSnap.data() as PaymentSettings) }
-    : DEFAULT_PAYMENT_SETTINGS;
+  const paymentSettings: PaymentSettings = normalizePaymentSettings(
+    paymentsSnap.exists() ? (paymentsSnap.data() as PaymentSettings) : null
+  );
 
   return {
     settings,
@@ -1364,8 +1763,7 @@ export async function saveCmsSnapshotToFirestore(
       await setDoc(
         doc(db, 'website_settings', 'payments'),
         stripUndefined({
-          ...DEFAULT_PAYMENT_SETTINGS,
-          ...patch.paymentSettings,
+          ...normalizePaymentSettings(patch.paymentSettings),
           id: 'payments',
           updatedAt: now,
         })
@@ -1441,6 +1839,9 @@ export async function saveCmsSnapshotToFirestore(
     badgeText: sanitizeString(t.badgeText || '', 40),
     buttonText: sanitizeString(t.buttonText || '', 40),
     detailsLink: sanitizeString(t.detailsLink || '', 600),
+    pricingMode: t.pricingMode === 'paid' ? 'paid' : 'free',
+    price: t.pricingMode === 'paid' ? Math.max(0, Number(t.price) || 0) : 0,
+    currency: sanitizeString(t.currency || 'BDT', 12) || 'BDT',
     sortOrder: Number(t.sortOrder) || 0,
     inStock: t.inStock !== false,
     status: t.status || 'PUBLIC',
@@ -1487,46 +1888,60 @@ export async function saveCmsSnapshotToFirestore(
     inStock: s.inStock !== false,
   });
 
-  const mapTopupProduct = (p: TopupProduct) => ({
-    name: sanitizeString(p.name || 'Package', 120) || 'Package',
-    productType: p.productType || 'DIAMOND_TOPUP',
-    serviceCategoryId: sanitizeString(p.serviceCategoryId || 'diamond', 80),
-    diamondAmount: Math.max(0, Number(p.diamondAmount) || 0),
-    bonusText: sanitizeString(p.bonusText || '', 120),
-    description:
-      sanitizeString((p.description || '').trim() || p.name || '-', 1000) || '-',
-    price: Math.max(0, Number(p.price) || 0),
-    ...(p.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(p.oldPrice) || 0) } : {}),
-    discountBadge: sanitizeString(p.discountBadge || '', 32),
-    buttonText: sanitizeString(p.buttonText || '', 40),
-    purchaseLink: sanitizeString(p.purchaseLink || '', 600),
-    currency: sanitizeString(p.currency || 'BDT', 12) || 'BDT',
-    imageUrl: assertInlineImageUnderCap(p.imageUrl, `প্যাকেজ "${p.name}"`),
-    isEnabled: Boolean(p.isEnabled),
-    inStock: Boolean(p.inStock),
-    sortOrder: Number(p.sortOrder) || 0,
-  });
+  const mapTopupProduct = (p: TopupProduct) => {
+    const pricingMode =
+      p.pricingMode === 'free' || (p.pricingMode !== 'paid' && Number(p.price) <= 0)
+        ? 'free'
+        : 'paid';
+    return {
+      name: sanitizeString(p.name || 'Package', 120) || 'Package',
+      productType: p.productType || 'DIAMOND_TOPUP',
+      serviceCategoryId: sanitizeString(p.serviceCategoryId || 'diamond', 80),
+      diamondAmount: Math.max(0, Number(p.diamondAmount) || 0),
+      bonusText: sanitizeString(p.bonusText || '', 120),
+      description:
+        sanitizeString((p.description || '').trim() || p.name || '-', 1000) || '-',
+      pricingMode,
+      price: pricingMode === 'free' ? 0 : Math.max(0, Number(p.price) || 0),
+      ...(p.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(p.oldPrice) || 0) } : {}),
+      discountBadge: sanitizeString(p.discountBadge || '', 32),
+      buttonText: sanitizeString(p.buttonText || '', 40),
+      purchaseLink: sanitizeString(p.purchaseLink || '', 600),
+      currency: sanitizeString(p.currency || 'BDT', 12) || 'BDT',
+      imageUrl: assertInlineImageUnderCap(p.imageUrl, `প্যাকেজ "${p.name}"`),
+      isEnabled: Boolean(p.isEnabled),
+      inStock: Boolean(p.inStock),
+      sortOrder: Number(p.sortOrder) || 0,
+    };
+  };
 
-  const mapGloryPackage = (g: GloryPackage) => ({
-    name: sanitizeString(g.name || 'Package', 120) || 'Package',
-    serviceCategoryId: sanitizeString(g.serviceCategoryId || 'glory-bot', 80),
-    gloryTarget: sanitizeString(g.gloryTarget || '+10,000', 80) || '+10,000',
-    estimatedTime: sanitizeString(g.estimatedTime || '12-24 Hours', 80) || '12-24 Hours',
-    description:
-      sanitizeString((g.description || '').trim() || g.name || '-', 1500) || '-',
-    features: (g.features || []).map((f) => sanitizeString(f, 180)).filter(Boolean).slice(0, 10),
-    requirements: sanitizeString(g.requirements || '', 500),
-    price: Math.max(0, Number(g.price) || 0),
-    ...(g.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(g.oldPrice) || 0) } : {}),
-    discountBadge: sanitizeString(g.discountBadge || '', 32),
-    buttonText: sanitizeString(g.buttonText || '', 40),
-    purchaseLink: sanitizeString(g.purchaseLink || '', 600),
-    currency: sanitizeString(g.currency || 'BDT', 12) || 'BDT',
-    imageUrl: assertInlineImageUnderCap(g.imageUrl, `প্যাকেজ "${g.name}"`),
-    isEnabled: Boolean(g.isEnabled),
-    inStock: Boolean(g.inStock),
-    sortOrder: Number(g.sortOrder) || 0,
-  });
+  const mapGloryPackage = (g: GloryPackage) => {
+    const pricingMode =
+      g.pricingMode === 'free' || (g.pricingMode !== 'paid' && Number(g.price) <= 0)
+        ? 'free'
+        : 'paid';
+    return {
+      name: sanitizeString(g.name || 'Package', 120) || 'Package',
+      serviceCategoryId: sanitizeString(g.serviceCategoryId || 'glory-bot', 80),
+      gloryTarget: sanitizeString(g.gloryTarget || '+10,000', 80) || '+10,000',
+      estimatedTime: sanitizeString(g.estimatedTime || '12-24 Hours', 80) || '12-24 Hours',
+      description:
+        sanitizeString((g.description || '').trim() || g.name || '-', 1500) || '-',
+      features: (g.features || []).map((f) => sanitizeString(f, 180)).filter(Boolean).slice(0, 10),
+      requirements: sanitizeString(g.requirements || '', 500),
+      pricingMode,
+      price: pricingMode === 'free' ? 0 : Math.max(0, Number(g.price) || 0),
+      ...(g.oldPrice !== undefined ? { oldPrice: Math.max(0, Number(g.oldPrice) || 0) } : {}),
+      discountBadge: sanitizeString(g.discountBadge || '', 32),
+      buttonText: sanitizeString(g.buttonText || '', 40),
+      purchaseLink: sanitizeString(g.purchaseLink || '', 600),
+      currency: sanitizeString(g.currency || 'BDT', 12) || 'BDT',
+      imageUrl: assertInlineImageUnderCap(g.imageUrl, `প্যাকেজ "${g.name}"`),
+      isEnabled: Boolean(g.isEnabled),
+      inStock: Boolean(g.inStock),
+      sortOrder: Number(g.sortOrder) || 0,
+    };
+  };
 
   if (Array.isArray(patch.banners)) {
     await syncCollectionToFirestore('banners', patch.banners, mapBanner);

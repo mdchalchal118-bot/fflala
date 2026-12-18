@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowLeft, Check, Code2, Download, FileText } from 'lucide-react';
+import { ArrowLeft, Check, Code2, Download, FileText, Lock } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 import { useToast } from '../components/Toast';
+import { ToolCheckoutModal } from '../components/ToolCheckoutModal';
 import { TutorialVideoButton } from '../components/TutorialVideoButton';
 import { TutorialVideoModal } from '../components/TutorialVideoModal';
 import { useCmsState } from '../hooks/useCmsState';
@@ -14,6 +15,7 @@ import {
   triggerFileDownload,
 } from '../services/firestoreService';
 import type { ManagedFile, Tool } from '../types';
+import { isPaidTool, markToolUnlocked, readUnlockedToolsMap } from '../utils/unlockedTools';
 import {
   extractYouTubeVideoId,
   isSafeUrl,
@@ -31,6 +33,10 @@ export function ToolDetailsPage() {
   const [downloading, setDownloading] = useState(false);
   const [activeScreenshot, setActiveScreenshot] = useState<string>('');
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, string>>(() =>
+    readUnlockedToolsMap()
+  );
 
   const cmsTool =
     cms.tools.find(
@@ -204,7 +210,15 @@ export function ToolDetailsPage() {
     tool.fileSize?.trim() ||
     '';
   const resolvedFormat = attachedFile?.extension?.trim().toUpperCase() || tool.fileFormat?.trim() || '';
+  const paid = isPaidTool(tool);
+  const isUnlocked = !paid || Boolean(unlockedMap[tool.id]);
+  const toolCurrency = tool.currency || cms.settings.currency || 'BDT';
+
   const detailStats: Array<{ label: string; value: string; tone?: 'danger' | 'default' }> = [];
+  detailStats.push({
+    label: 'Access',
+    value: paid ? `${tool.price} ${toolCurrency}${isUnlocked ? ' · Unlocked' : ''}` : 'Free',
+  });
   if (resolvedFileSize) detailStats.push({ label: 'File Size', value: resolvedFileSize });
   if (resolvedFormat) detailStats.push({ label: 'Format', value: resolvedFormat });
   if (typeof tool.downloadCount === 'number' && tool.downloadCount > 0) {
@@ -214,7 +228,7 @@ export function ToolDetailsPage() {
     detailStats.push({ label: 'Status', value: 'Out of Stock', tone: 'danger' });
   }
 
-  const hasActions = hasDownload || hasTutorialVideo || hasSourceCode;
+  const hasActions = hasDownload || paid || hasTutorialVideo || hasSourceCode;
   const hasOverviewCard = Boolean(descriptionText || featuresList.length > 0);
   const hasInstallCard = Boolean(installInstructionsText);
 
@@ -344,19 +358,33 @@ export function ToolDetailsPage() {
 
           {hasActions && (
             <div className="space-y-3">
-              {hasDownload && (
+              {(hasDownload || paid) && (
                 <button
                   type="button"
                   disabled={downloading || outOfStock}
-                  onClick={() => void handleDownload()}
-                  className="btn-3d btn-3d-green w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  onClick={() => {
+                    if (paid && !isUnlocked) {
+                      setCheckoutOpen(true);
+                    } else {
+                      void handleDownload();
+                    }
+                  }}
+                  className={`btn-3d ${
+                    paid && !isUnlocked ? 'btn-3d-blue' : 'btn-3d-green'
+                  } w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer`}
                 >
-                  <Download className="w-4 h-4 shrink-0" />
+                  {paid && !isUnlocked ? (
+                    <Lock className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Download className="w-4 h-4 shrink-0" />
+                  )}
                   <span>
                     {outOfStock
                       ? 'Out of Stock'
                       : downloading
                       ? 'Preparing Download...'
+                      : paid && !isUnlocked
+                      ? tool.buttonText?.trim() || `Buy · ${tool.price} ${toolCurrency}`
                       : tool.buttonText?.trim() || 'Download'}
                   </span>
                 </button>
@@ -395,6 +423,15 @@ export function ToolDetailsPage() {
             title={tool.name}
             videoUrl={tool.videoLink}
             onClose={() => setTutorialModalOpen(false)}
+          />
+
+          <ToolCheckoutModal
+            tool={checkoutOpen ? tool : null}
+            paymentSettings={cms.paymentSettings}
+            defaultCurrency={cms.settings.currency || 'BDT'}
+            onClose={() => setCheckoutOpen(false)}
+            onUnlocked={(id, code) => setUnlockedMap(markToolUnlocked(id, code))}
+            onStartDownload={() => void handleDownload()}
           />
         </div>
       </div>

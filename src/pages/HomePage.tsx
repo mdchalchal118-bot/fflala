@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Download, ExternalLink, Wrench } from 'lucide-react';
+import { Download, ExternalLink, Lock, Wrench } from 'lucide-react';
 import { BannerSlider } from '../components/BannerSlider';
 import { CardBanner } from '../components/CardBanner';
 import { useToast } from '../components/Toast';
+import { ToolCheckoutModal } from '../components/ToolCheckoutModal';
 import { TutorialVideoButton } from '../components/TutorialVideoButton';
 import { TutorialVideoModal } from '../components/TutorialVideoModal';
 import { resolveCardBanner } from '../config/banners';
@@ -12,6 +13,7 @@ import { useCmsState } from '../hooks/useCmsState';
 import { recordToolDownload } from '../services/cmsService';
 import { fetchFileById, triggerFileDownload } from '../services/firestoreService';
 import type { Tool } from '../types';
+import { isPaidTool, markToolUnlocked, readUnlockedToolsMap } from '../utils/unlockedTools';
 import {
   extractYouTubeVideoId,
   isSafeAppLink,
@@ -25,6 +27,10 @@ export function HomePage() {
   const { cms, loading } = useCmsState();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [tutorialModalTool, setTutorialModalTool] = useState<Tool | null>(null);
+  const [checkoutTool, setCheckoutTool] = useState<Tool | null>(null);
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, string>>(() =>
+    readUnlockedToolsMap()
+  );
 
   const homeSlides = useMemo(
     () =>
@@ -159,6 +165,10 @@ export function HomePage() {
                   ? tool.detailsLink
                   : `/tools/${tool.id}`;
               const isExternalDetails = /^https?:\/\//i.test(detailsHref);
+              const paid = isPaidTool(tool);
+              const isUnlocked = !paid || Boolean(unlockedMap[tool.id]);
+              const toolCurrency = tool.currency || cms.settings.currency || 'BDT';
+              const showActionBtn = hasDownload || paid;
 
               return (
                 <motion.article
@@ -201,12 +211,29 @@ export function HomePage() {
 
                   <div className="flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0">
                     <div className="space-y-1.5 min-w-0">
-                      {(categoryLabel || versionLabel || (!bannerUrl && (outOfStock || tool.badgeText))) && (
+                      {(categoryLabel || versionLabel || (!bannerUrl && (outOfStock || tool.badgeText)) || paid || !paid) && (
                         <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] min-w-0">
                           <div className="flex items-center gap-1.5 min-w-0">
                             {categoryLabel && (
                               <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#1D4ED8] font-semibold tracking-[0.02em] truncate">
                                 {categoryLabel}
+                              </span>
+                            )}
+                            {paid ? (
+                              <span
+                                className={`px-2 py-0.5 rounded-md font-bold tabular-nums shrink-0 ${
+                                  isUnlocked
+                                    ? 'bg-emerald-50 text-[#0E8A2B]'
+                                    : 'bg-indigo-50 text-indigo-700'
+                                }`}
+                              >
+                                {isUnlocked
+                                  ? 'Unlocked'
+                                  : `${tool.price} ${toolCurrency}`}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#0E8A2B] font-bold shrink-0">
+                                FREE
                               </span>
                             )}
                             {!bannerUrl && outOfStock ? (
@@ -254,19 +281,33 @@ export function HomePage() {
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
-                      {hasDownload && (
+                      {showActionBtn && (
                         <button
                           type="button"
                           disabled={downloadingId === tool.id || outOfStock}
-                          onClick={() => void handleDownload(tool)}
-                          className="btn-3d btn-3d-green inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold tracking-[0.01em] whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          onClick={() => {
+                            if (paid && !isUnlocked) {
+                              setCheckoutTool(tool);
+                            } else {
+                              void handleDownload(tool);
+                            }
+                          }}
+                          className={`btn-3d ${
+                            paid && !isUnlocked ? 'btn-3d-blue' : 'btn-3d-green'
+                          } inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold tracking-[0.01em] whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer`}
                         >
-                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          {paid && !isUnlocked ? (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 shrink-0" />
+                          )}
                           <span>
                             {outOfStock
                               ? 'Out of Stock'
                               : downloadingId === tool.id
                               ? 'Loading...'
+                              : paid && !isUnlocked
+                              ? tool.buttonText || `Buy · ${tool.price} ${toolCurrency}`
                               : tool.buttonText || 'Download'}
                           </span>
                         </button>
@@ -278,7 +319,7 @@ export function HomePage() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className={`btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold tracking-[0.01em] whitespace-nowrap ${
-                            !hasDownload ? 'sm:col-span-2' : ''
+                            !showActionBtn ? 'sm:col-span-2' : ''
                           }`}
                         >
                           <span>Details</span>
@@ -288,7 +329,7 @@ export function HomePage() {
                         <Link
                           to={detailsHref}
                           className={`btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] text-[11px] sm:text-xs font-semibold tracking-[0.01em] whitespace-nowrap ${
-                            !hasDownload ? 'sm:col-span-2' : ''
+                            !showActionBtn ? 'sm:col-span-2' : ''
                           }`}
                         >
                           <span>Details</span>
@@ -323,6 +364,15 @@ export function HomePage() {
         title={tutorialModalTool?.name || ''}
         videoUrl={tutorialModalTool?.videoLink}
         onClose={() => setTutorialModalTool(null)}
+      />
+
+      <ToolCheckoutModal
+        tool={checkoutTool}
+        paymentSettings={cms.paymentSettings}
+        defaultCurrency={cms.settings.currency || 'BDT'}
+        onClose={() => setCheckoutTool(null)}
+        onUnlocked={(id, code) => setUnlockedMap(markToolUnlocked(id, code))}
+        onStartDownload={(unlockedTool) => void handleDownload(unlockedTool)}
       />
     </div>
   );

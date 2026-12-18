@@ -16,6 +16,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidClaimHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -102,7 +106,7 @@ service cloud.firestore {
         'features', 'installInstructions', 'categoryId', 'categoryName',
         'version', 'releaseDate', 'fileSize', 'fileFormat', 'thumbnailUrl',
         'screenshots', 'downloadFileId', 'downloadUrl', 'downloadLink', 'videoLink', 'sourceCodeUrl',
-        'badgeText', 'buttonText', 'detailsLink', 'sortOrder', 'inStock',
+        'badgeText', 'buttonText', 'detailsLink', 'pricingMode', 'price', 'currency', 'sortOrder', 'inStock',
         'status', 'isPublished', 'downloadCount', 'createdAt', 'updatedAt'
       ]) &&
       data.id is string && data.id == toolId && isValidId(data.id) &&
@@ -128,6 +132,9 @@ service cloud.firestore {
       (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40)) &&
       (!('buttonText' in data) || (data.buttonText is string && data.buttonText.size() <= 40)) &&
       (!('detailsLink' in data) || (data.detailsLink is string && data.detailsLink.size() <= 600)) &&
+      (!('pricingMode' in data) || data.pricingMode in ['free', 'paid']) &&
+      (!('price' in data) || ((data.price is int || data.price is float) && data.price >= 0)) &&
+      (!('currency' in data) || (data.currency is string && data.currency.size() <= 12)) &&
       (!('sortOrder' in data) || (data.sortOrder is int || data.sortOrder is float)) &&
       (!('inStock' in data) || data.inStock is bool) &&
       isValidToolStatus(data.status) &&
@@ -172,7 +179,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'id', 'name', 'productType', 'serviceCategoryId', 'diamondAmount',
-        'bonusText', 'description', 'price', 'oldPrice', 'discountBadge',
+        'bonusText', 'description', 'pricingMode', 'price', 'oldPrice', 'discountBadge',
         'buttonText', 'purchaseLink', 'currency', 'imageUrl',
         'isEnabled', 'inStock', 'sortOrder', 'createdAt', 'updatedAt'
       ]) &&
@@ -183,6 +190,7 @@ service cloud.firestore {
       (!('diamondAmount' in data) || ((data.diamondAmount is int || data.diamondAmount is float) && data.diamondAmount >= 0)) &&
       (!('bonusText' in data) || (data.bonusText is string && data.bonusText.size() <= 120)) &&
       data.description is string && data.description.size() >= 1 && data.description.size() <= 1000 &&
+      (!('pricingMode' in data) || data.pricingMode in ['free', 'paid']) &&
       (data.price is int || data.price is float) && data.price >= 0 &&
       (!('oldPrice' in data) || ((data.oldPrice is int || data.oldPrice is float) && data.oldPrice >= 0)) &&
       (!('discountBadge' in data) || (data.discountBadge is string && data.discountBadge.size() <= 32)) &&
@@ -204,7 +212,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'id', 'name', 'serviceCategoryId', 'gloryTarget', 'estimatedTime',
-        'description', 'features', 'requirements', 'price', 'oldPrice',
+        'description', 'features', 'requirements', 'pricingMode', 'price', 'oldPrice',
         'discountBadge', 'buttonText', 'purchaseLink', 'currency', 'imageUrl',
         'isEnabled', 'inStock', 'sortOrder', 'createdAt', 'updatedAt'
       ]) &&
@@ -216,6 +224,7 @@ service cloud.firestore {
       data.description is string && data.description.size() >= 1 && data.description.size() <= 1500 &&
       (!('features' in data) || (data.features is list && data.features.size() <= 10 && (data.features.size() == 0 || (data.features[0] is string && data.features[0].size() <= 180)))) &&
       (!('requirements' in data) || (data.requirements is string && data.requirements.size() <= 500)) &&
+      (!('pricingMode' in data) || data.pricingMode in ['free', 'paid']) &&
       (data.price is int || data.price is float) && data.price >= 0 &&
       (!('oldPrice' in data) || ((data.oldPrice is int || data.oldPrice is float) && data.oldPrice >= 0)) &&
       (!('discountBadge' in data) || (data.discountBadge is string && data.discountBadge.size() <= 32)) &&
@@ -295,22 +304,27 @@ service cloud.firestore {
       data.keys().hasOnly([
         'id', 'orderCode', 'orderType', 'productId', 'productName', 'amount',
         'currency', 'customerName', 'gameUidOrGuildId', 'guildDetails', 'contactInfo',
-        'paymentMethod', 'paymentReference', 'customerNotes', 'internalNotes',
+        'paymentMethod', 'paymentReference', 'paymentClaimHash', 'paymentVerified',
+        'verifiedBy', 'matchedSmsId', 'customerNotes', 'internalNotes',
         'status', 'createdAt', 'updatedAt'
       ]) &&
       data.id is string && data.id == orderId && isValidId(data.id) &&
       data.orderCode is string && data.orderCode.size() >= 6 && data.orderCode.size() <= 32 && data.orderCode.matches('^[A-Z0-9\\-]+$') &&
-      data.orderType in ['FREE_FIRE_TOPUP', 'GUILD_GLORY_BOT'] &&
+      data.orderType in ['FREE_FIRE_TOPUP', 'GUILD_GLORY_BOT', 'TOOL_ACCESS'] &&
       data.productId is string && isValidId(data.productId) &&
       data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
-      (data.amount is int || data.amount is float) && data.amount > 0 &&
+      (data.amount is int || data.amount is float) && data.amount >= 0 &&
       data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12 &&
       data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
-      data.gameUidOrGuildId is string && data.gameUidOrGuildId.size() >= 3 && data.gameUidOrGuildId.size() <= 64 &&
+      data.gameUidOrGuildId is string && data.gameUidOrGuildId.size() >= 1 && data.gameUidOrGuildId.size() <= 64 &&
       (!('guildDetails' in data) || (data.guildDetails is string && data.guildDetails.size() <= 400)) &&
       data.contactInfo is string && data.contactInfo.size() >= 3 && data.contactInfo.size() <= 160 &&
       data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
       data.paymentReference is string && data.paymentReference.size() >= 2 && data.paymentReference.size() <= 120 &&
+      (!('paymentClaimHash' in data) || isValidClaimHash(data.paymentClaimHash)) &&
+      (!('paymentVerified' in data) || data.paymentVerified is bool) &&
+      (!('verifiedBy' in data) || data.verifiedBy in ['auto_sms', 'admin', 'free_claim']) &&
+      (!('matchedSmsId' in data) || (data.matchedSmsId is string && data.matchedSmsId.size() <= 128)) &&
       (!('customerNotes' in data) || (data.customerNotes is string && data.customerNotes.size() <= 500)) &&
       (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 1000)) &&
       isValidOrderStatus(data.status) &&
@@ -329,12 +343,54 @@ service cloud.firestore {
       ]) &&
       data.orderCode is string && data.orderCode == orderCode && data.orderCode.size() >= 6 && data.orderCode.size() <= 32 && data.orderCode.matches('^[A-Z0-9\\-]+$') &&
       data.orderId is string && isValidId(data.orderId) &&
-      data.orderType in ['FREE_FIRE_TOPUP', 'GUILD_GLORY_BOT'] &&
+      data.orderType in ['FREE_FIRE_TOPUP', 'GUILD_GLORY_BOT', 'TOOL_ACCESS'] &&
       data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
-      (data.amount is int || data.amount is float) && data.amount > 0 &&
+      (data.amount is int || data.amount is float) && data.amount >= 0 &&
       data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 12 &&
       isValidOrderStatus(data.status) &&
       (!('publicNote' in data) || (data.publicNote is string && data.publicNote.size() <= 300)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSmsRecord(data, recordId) {
+      return data.keys().hasAll([
+        'id', 'provider', 'trxId', 'amount', 'claimHash', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'provider', 'trxId', 'amount', 'senderNumber', 'rawMessage',
+        'receivedAt', 'claimHash', 'status', 'matchedOrderId', 'matchedOrderCode',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.id is string && data.id == recordId && isValidId(data.id) &&
+      data.provider in ['bKash', 'Nagad', 'Rocket', 'Other'] &&
+      data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 40 &&
+      (data.amount is int || data.amount is float) && data.amount > 0 &&
+      (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 32)) &&
+      (!('rawMessage' in data) || (data.rawMessage is string && data.rawMessage.size() <= 600)) &&
+      (!('receivedAt' in data) || (data.receivedAt is string && data.receivedAt.size() <= 60)) &&
+      isValidClaimHash(data.claimHash) &&
+      data.status in ['unmatched', 'matched', 'ignored'] &&
+      (!('matchedOrderId' in data) || (data.matchedOrderId is string && data.matchedOrderId.size() <= 128)) &&
+      (!('matchedOrderCode' in data) || (data.matchedOrderCode is string && data.matchedOrderCode.size() <= 32)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSmsClaim(data, claimHash) {
+      return data.keys().hasAll([
+        'claimHash', 'provider', 'amount', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'claimHash', 'provider', 'amount', 'status', 'claimedOrderCode',
+        'claimedOrderId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.claimHash is string && data.claimHash == claimHash && isValidClaimHash(data.claimHash) &&
+      data.provider in ['bKash', 'Nagad', 'Rocket', 'Other'] &&
+      (data.amount is int || data.amount is float) && data.amount > 0 &&
+      data.status in ['available', 'claimed'] &&
+      (!('claimedOrderCode' in data) || (data.claimedOrderCode is string && data.claimedOrderCode.size() <= 32)) &&
+      (!('claimedOrderId' in data) || (data.claimedOrderId is string && data.claimedOrderId.size() <= 128)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -542,11 +598,27 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(orderId) &&
         isValidOrder(incoming(), orderId) &&
-        incoming().status == 'Pending' &&
         (!('internalNotes' in incoming()) || incoming().internalNotes == '') &&
+        (!('matchedSmsId' in incoming()) || incoming().matchedSmsId == '') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        existsAfter(/databases/$(database)/documents/order_trackers/$(incoming().orderCode));
+        existsAfter(/databases/$(database)/documents/order_trackers/$(incoming().orderCode)) &&
+        (
+          (incoming().status == 'Pending' && (!('paymentVerified' in incoming()) || incoming().paymentVerified == false)) ||
+          (
+            incoming().status == 'Confirmed' &&
+            incoming().paymentVerified == true &&
+            incoming().verifiedBy == 'auto_sms' &&
+            incoming().amount > 0 &&
+            ('paymentClaimHash' in incoming()) &&
+            isValidClaimHash(incoming().paymentClaimHash) &&
+            get(/databases/$(database)/documents/payment_sms_claims/$(incoming().paymentClaimHash)).data.status == 'available' &&
+            get(/databases/$(database)/documents/payment_sms_claims/$(incoming().paymentClaimHash)).data.amount == incoming().amount &&
+            getAfter(/databases/$(database)/documents/payment_sms_claims/$(incoming().paymentClaimHash)).data.status == 'claimed' &&
+            getAfter(/databases/$(database)/documents/payment_sms_claims/$(incoming().paymentClaimHash)).data.claimedOrderId == orderId &&
+            getAfter(/databases/$(database)/documents/payment_sms_claims/$(incoming().paymentClaimHash)).data.claimedOrderCode == incoming().orderCode
+          )
+        );
       allow update: if isValidId(orderId) && isAdmin() &&
         isValidOrder(incoming(), orderId) &&
         incoming().id == existing().id &&
@@ -561,10 +633,18 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(orderCode) &&
         isValidOrderTracker(incoming(), orderCode) &&
-        incoming().status == 'Pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId));
+        existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+        (
+          incoming().status == 'Pending' ||
+          (
+            incoming().status == 'Confirmed' &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.status == 'Confirmed' &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.paymentVerified == true &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.verifiedBy == 'auto_sms'
+          )
+        );
       allow update: if isValidId(orderCode) && isAdmin() &&
         isValidOrderTracker(incoming(), orderCode) &&
         incoming().orderCode == existing().orderCode &&
@@ -572,6 +652,55 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
       allow delete: if isValidId(orderCode) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Payment SMS Records (Admin Only) & Privacy-Preserving SMS Claim Tokens
+    // -------------------------------------------------------------------------
+    match /payment_sms_records/{recordId} {
+      allow get: if isValidId(recordId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(recordId) && isAdmin() &&
+        isValidPaymentSmsRecord(incoming(), recordId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) && isAdmin() &&
+        isValidPaymentSmsRecord(incoming(), recordId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /payment_sms_claims/{claimHash} {
+      allow get: if isValidClaimHash(claimHash);
+      allow list: if isAdmin();
+      allow create: if isValidClaimHash(claimHash) && isAdmin() &&
+        isValidPaymentSmsClaim(incoming(), claimHash) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidClaimHash(claimHash) &&
+        isValidPaymentSmsClaim(incoming(), claimHash) &&
+        incoming().claimHash == existing().claimHash &&
+        incoming().amount == existing().amount &&
+        incoming().provider == existing().provider &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'available' &&
+            incoming().status == 'claimed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedOrderCode', 'claimedOrderId', 'updatedAt']) &&
+            ('claimedOrderId' in incoming()) &&
+            ('claimedOrderCode' in incoming()) &&
+            isValidId(incoming().claimedOrderId) &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().claimedOrderId)) &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().claimedOrderId)).data.paymentClaimHash == claimHash &&
+            getAfter(/databases/$(database)/documents/orders/$(incoming().claimedOrderId)).data.orderCode == incoming().claimedOrderCode
+          )
+        );
+      allow delete: if isValidClaimHash(claimHash) && isAdmin();
     }
 
     // -------------------------------------------------------------------------

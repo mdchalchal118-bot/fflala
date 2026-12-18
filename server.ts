@@ -185,11 +185,17 @@ async function startServer() {
       return;
     }
     const db = readDatabase();
+    const orderType =
+      body.orderType === 'GUILD_GLORY_BOT'
+        ? 'GUILD_GLORY_BOT'
+        : body.orderType === 'TOOL_ACCESS'
+        ? 'TOOL_ACCESS'
+        : 'FREE_FIRE_TOPUP';
     const created = createServerOrder(db, {
-      orderType: body.orderType === 'GUILD_GLORY_BOT' ? 'GUILD_GLORY_BOT' : 'FREE_FIRE_TOPUP',
+      orderType,
       productId: String(body.productId || 'custom'),
       productName: String(body.productName),
-      amount: Number(body.amount) || 1,
+      amount: Math.max(0, Number(body.amount) || 0),
       currency: String(body.currency || db.settings.currency || 'BDT'),
       customerName: String(body.customerName),
       gameUidOrGuildId: String(body.gameUidOrGuildId),
@@ -199,6 +205,7 @@ async function startServer() {
       paymentReference: String(body.paymentReference),
       customerNotes: body.customerNotes ? String(body.customerNotes) : undefined,
       orderCode: body.orderCode ? String(body.orderCode) : undefined,
+      status: body.status === 'Confirmed' ? 'Confirmed' : 'Pending',
     });
     res.status(201).json(created);
   });

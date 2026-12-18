@@ -25,6 +25,7 @@ import type {
   AllowedFileExtension,
   Category,
   ManagedFile,
+  PricingMode,
   Tool,
 } from '../../types';
 import { isValidHttpUrl, slugify } from '../../utils/validation';
@@ -51,6 +52,9 @@ interface ToolFormState {
   detailsLink: string;
   buttonText: string;
   badgeText: string;
+  pricingMode: PricingMode;
+  price: number;
+  currency: string;
   sortOrder: number;
   isPublished: boolean;
   inStock: boolean;
@@ -77,6 +81,9 @@ const EMPTY_TOOL: ToolFormState = {
   detailsLink: '',
   buttonText: '',
   badgeText: '',
+  pricingMode: 'free',
+  price: 0,
+  currency: 'BDT',
   sortOrder: 1,
   isPublished: true,
   inStock: true,
@@ -179,6 +186,9 @@ export function CardsAndToolsModule({
       detailsLink: tool.detailsLink || '',
       buttonText: tool.buttonText || '',
       badgeText: tool.badgeText || '',
+      pricingMode: tool.pricingMode === 'paid' && Number(tool.price) > 0 ? 'paid' : 'free',
+      price: Number(tool.price) || 0,
+      currency: tool.currency || 'BDT',
       sortOrder: tool.sortOrder ?? 1,
       isPublished: tool.status === 'PUBLIC' && tool.isPublished,
       inStock: tool.inStock !== false,
@@ -210,6 +220,10 @@ export function CardsAndToolsModule({
       return;
     }
     setVideoLinkError(null);
+    if (toolForm.pricingMode === 'paid' && (!Number.isFinite(Number(toolForm.price)) || Number(toolForm.price) <= 0)) {
+      notify('Valid price required', 'error', 'Paid tools must have a price greater than 0.');
+      return;
+    }
     setSaving(true);
     try {
       let nextCategories = [...categories];
@@ -261,6 +275,9 @@ export function CardsAndToolsModule({
         detailsLink: toolForm.detailsLink.trim() || undefined,
         buttonText: toolForm.buttonText.trim() || undefined,
         badgeText: toolForm.badgeText.trim() || undefined,
+        pricingMode: toolForm.pricingMode,
+        price: toolForm.pricingMode === 'paid' ? Math.max(1, Number(toolForm.price) || 1) : 0,
+        currency: toolForm.currency.trim() || 'BDT',
         sortOrder: Number(toolForm.sortOrder) || 1,
         status: toolForm.isPublished ? 'PUBLIC' : 'DRAFT',
         isPublished: toolForm.isPublished,
@@ -583,6 +600,15 @@ export function CardsAndToolsModule({
                         {tool.badgeText && (
                           <span className="px-2 py-0.5 rounded bg-[#12B83B]/10 text-[#0E8A2B] text-[10px] font-bold">
                             {tool.badgeText}
+                          </span>
+                        )}
+                        {tool.pricingMode === 'paid' && Number(tool.price) > 0 ? (
+                          <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                            PAID · {tool.price} {tool.currency || 'BDT'}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#0E8A2B] border border-emerald-200 text-[10px] font-bold">
+                            FREE
                           </span>
                         )}
                         {tool.thumbnailUrl?.trim().startsWith('/uploads/') && (
@@ -1028,6 +1054,81 @@ export function CardsAndToolsModule({
                       className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs text-[#111827]"
                     />
                   </div>
+                </div>
+
+                {/* Free vs Paid Pricing Mode */}
+                <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111827]">
+                      Pricing Mode (ফ্রি নাকি পেইড)
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 w-48">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setToolForm({ ...toolForm, pricingMode: 'free', price: 0 })
+                        }
+                        className={`min-h-[34px] rounded-lg border text-xs font-semibold cursor-pointer ${
+                          toolForm.pricingMode === 'free'
+                            ? 'bg-[#12B83B] text-white border-[#12B83B]'
+                            : 'bg-white text-[#4B5563] border-slate-200'
+                        }`}
+                      >
+                        Free (Direct)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setToolForm({
+                            ...toolForm,
+                            pricingMode: 'paid',
+                            price: toolForm.price > 0 ? toolForm.price : 100,
+                          })
+                        }
+                        className={`min-h-[34px] rounded-lg border text-xs font-semibold cursor-pointer ${
+                          toolForm.pricingMode === 'paid'
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                            : 'bg-white text-[#4B5563] border-slate-200'
+                        }`}
+                      >
+                        Paid (Instant Pay)
+                      </button>
+                    </div>
+                  </div>
+                  {toolForm.pricingMode === 'paid' && (
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#374151] mb-1">
+                          Price *
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={toolForm.price}
+                          onChange={(e) =>
+                            setToolForm({ ...toolForm, price: Number(e.target.value) })
+                          }
+                          className="w-full px-3 min-h-[40px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#111827]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#374151] mb-1">
+                          Currency
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={10}
+                          value={toolForm.currency}
+                          onChange={(e) =>
+                            setToolForm({ ...toolForm, currency: e.target.value })
+                          }
+                          placeholder="BDT"
+                          className="w-full px-3 min-h-[40px] rounded-xl bg-white border border-slate-300 text-xs text-[#111827]"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>

@@ -317,14 +317,18 @@ export function createServerOrder(
     paymentReference: string;
     customerNotes?: string;
     orderCode?: string;
+    status?: OrderStatus;
   }
-): { orderId: string; orderCode: string } {
+): { orderId: string; orderCode: string; status: OrderStatus; paymentVerified: boolean } {
   const nowIso = new Date().toISOString();
   const orderId = `ord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const orderCode =
     input.orderCode && /^[A-Z0-9-]{6,20}$/.test(input.orderCode)
       ? input.orderCode
       : createOrderCode();
+  const cleanAmount = Math.max(0, Number(input.amount) || 0);
+  const initialStatus: OrderStatus = input.status || 'Pending';
+  const paymentVerified = initialStatus === 'Confirmed';
 
   const order: Order = {
     id: orderId,
@@ -332,7 +336,7 @@ export function createServerOrder(
     orderType: input.orderType,
     productId: String(input.productId).slice(0, 120),
     productName: String(input.productName).slice(0, 160),
-    amount: Math.max(1, Number(input.amount) || 1),
+    amount: cleanAmount,
     currency: String(input.currency || 'BDT').slice(0, 12),
     customerName: String(input.customerName).slice(0, 120),
     gameUidOrGuildId: String(input.gameUidOrGuildId).slice(0, 64),
@@ -340,9 +344,10 @@ export function createServerOrder(
     contactInfo: String(input.contactInfo).slice(0, 160),
     paymentMethod: String(input.paymentMethod).slice(0, 60),
     paymentReference: String(input.paymentReference).slice(0, 120),
+    paymentVerified,
     customerNotes: String(input.customerNotes || '').slice(0, 500),
     internalNotes: '',
-    status: 'Pending' as OrderStatus,
+    status: initialStatus,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -354,16 +359,27 @@ export function createServerOrder(
     productName: order.productName,
     amount: order.amount,
     currency: order.currency,
-    status: 'Pending',
-    publicNote: 'Order received. Pending manual payment verification by Admin.',
+    status: initialStatus,
+    publicNote: paymentVerified
+      ? 'Instant Pay verified automatically.'
+      : cleanAmount === 0
+      ? 'Free claim submitted.'
+      : 'Order received. Pending verification.',
     createdAt: nowIso,
     updatedAt: nowIso,
   };
 
+  const typeLabel =
+    input.orderType === 'FREE_FIRE_TOPUP'
+      ? 'Top-Up'
+      : input.orderType === 'GUILD_GLORY_BOT'
+      ? 'Guild Glory'
+      : 'Tool Access';
+
   const notif: AdminNotification = {
     id: `notif-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-    title: `New ${input.orderType === 'FREE_FIRE_TOPUP' ? 'Top-Up' : 'Guild Glory'} Order`,
-    message: `${orderCode} · ${order.productName} (${order.amount} ${order.currency})`,
+    title: `New ${typeLabel} Order`,
+    message: `${orderCode} · ${order.productName} (${cleanAmount === 0 ? 'FREE' : `${order.amount} ${order.currency}`})`,
     type: 'order',
     isRead: false,
     relatedId: orderId,
@@ -376,5 +392,5 @@ export function createServerOrder(
   appendActivity(db, 'New order received', `${orderCode} (${order.productName})`);
   writeDatabase(db);
 
-  return { orderId, orderCode };
+  return { orderId, orderCode, status: initialStatus, paymentVerified };
 }

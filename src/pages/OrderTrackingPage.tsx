@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { CheckCircle2, Clock, Search, XCircle } from 'lucide-react';
 import { trackPublicOrder } from '../services/cmsService';
+import { subscribeOrderTracker } from '../services/firestoreService';
 import type { OrderStatus, OrderTracker } from '../types';
 import { formatTimestamp } from '../utils/validation';
 
@@ -47,6 +48,23 @@ export function OrderTrackingPage() {
       void runLookup(initialCode);
     }
   }, [initialCode]);
+
+  const activeOrderCode = result?.orderCode;
+  useEffect(() => {
+    if (!activeOrderCode) return;
+    const unsubscribe = subscribeOrderTracker(
+      activeOrderCode,
+      (liveTracker) => {
+        if (liveTracker) {
+          setResult(liveTracker);
+        }
+      },
+      () => {
+        // Non-fatal listener fallback
+      }
+    );
+    return () => unsubscribe();
+  }, [activeOrderCode]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -143,6 +161,8 @@ export function OrderTrackingPage() {
               <p className="font-semibold text-[#111827] mt-0.5">
                 {result.orderType === 'FREE_FIRE_TOPUP'
                   ? 'Free Fire Top-Up'
+                  : result.orderType === 'TOOL_ACCESS'
+                  ? 'Tool Access'
                   : 'Guild Glory Bot'}
               </p>
             </div>
@@ -153,7 +173,7 @@ export function OrderTrackingPage() {
             <div>
               <p className="text-xs text-[#6B7280]">Amount</p>
               <p className="font-display font-bold text-[#12B83B] mt-0.5">
-                {result.amount} {result.currency}
+                {result.amount <= 0 ? 'FREE' : `${result.amount} ${result.currency}`}
               </p>
             </div>
           </div>

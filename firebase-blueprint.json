@@ -70,6 +70,9 @@
         "badgeText": { "type": "string", "maxLength": 40 },
         "buttonText": { "type": "string", "maxLength": 40 },
         "detailsLink": { "type": "string", "maxLength": 600 },
+        "pricingMode": { "type": "string", "enum": ["free", "paid"] },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 12 },
         "sortOrder": { "type": "number" },
         "inStock": { "type": "boolean" },
         "status": { "type": "string", "enum": ["PUBLIC", "DRAFT", "PRIVATE"] },
@@ -182,6 +185,7 @@
         "diamondAmount": { "type": "number" },
         "bonusText": { "type": "string", "maxLength": 120 },
         "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "pricingMode": { "type": "string", "enum": ["free", "paid"] },
         "price": { "type": "number" },
         "oldPrice": { "type": "number" },
         "discountBadge": { "type": "string", "maxLength": 32 },
@@ -222,6 +226,7 @@
         "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
         "features": { "type": "array" },
         "requirements": { "type": "string", "maxLength": 500 },
+        "pricingMode": { "type": "string", "enum": ["free", "paid"] },
         "price": { "type": "number" },
         "oldPrice": { "type": "number" },
         "discountBadge": { "type": "string", "maxLength": 32 },
@@ -278,17 +283,21 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "orderCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
-        "orderType": { "type": "string", "enum": ["FREE_FIRE_TOPUP", "GUILD_GLORY_BOT"] },
+        "orderType": { "type": "string", "enum": ["FREE_FIRE_TOPUP", "GUILD_GLORY_BOT", "TOOL_ACCESS"] },
         "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "productName": { "type": "string", "minLength": 1, "maxLength": 160 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
         "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "gameUidOrGuildId": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "gameUidOrGuildId": { "type": "string", "minLength": 1, "maxLength": 64 },
         "guildDetails": { "type": "string", "maxLength": 400 },
         "contactInfo": { "type": "string", "minLength": 3, "maxLength": 160 },
         "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 60 },
         "paymentReference": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "paymentClaimHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "paymentVerified": { "type": "boolean" },
+        "verifiedBy": { "type": "string", "enum": ["auto_sms", "admin", "free_claim"] },
+        "matchedSmsId": { "type": "string", "maxLength": 128 },
         "customerNotes": { "type": "string", "maxLength": 500 },
         "internalNotes": { "type": "string", "maxLength": 1000 },
         "status": {
@@ -323,7 +332,7 @@
       "properties": {
         "orderCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
         "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "orderType": { "type": "string", "enum": ["FREE_FIRE_TOPUP", "GUILD_GLORY_BOT"] },
+        "orderType": { "type": "string", "enum": ["FREE_FIRE_TOPUP", "GUILD_GLORY_BOT", "TOOL_ACCESS"] },
         "productName": { "type": "string", "minLength": 1, "maxLength": 160 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
@@ -346,6 +355,43 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PaymentSmsRecord": {
+      "title": "PaymentSmsRecord",
+      "description": "Admin-managed incoming mobile banking SMS record for automated TrxID and amount verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Other"] },
+        "trxId": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "amount": { "type": "number" },
+        "senderNumber": { "type": "string", "maxLength": 32 },
+        "rawMessage": { "type": "string", "maxLength": 600 },
+        "receivedAt": { "type": "string", "maxLength": 60 },
+        "claimHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["unmatched", "matched", "ignored"] },
+        "matchedOrderId": { "type": "string", "maxLength": 128 },
+        "matchedOrderCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "provider", "trxId", "amount", "claimHash", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentSmsClaim": {
+      "title": "PaymentSmsClaim",
+      "description": "Zero-PII cryptographic SHA-256(TrxID|Amount) claim token used for instant atomic order verification",
+      "type": "object",
+      "properties": {
+        "claimHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Other"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["available", "claimed"] },
+        "claimedOrderCode": { "type": "string", "maxLength": 32 },
+        "claimedOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimHash", "provider", "amount", "status", "createdAt", "updatedAt"]
     },
     "WebsiteSettings": {
       "title": "WebsiteSettings",
@@ -435,6 +481,14 @@
     "/order_trackers/{orderCode}": {
       "schema": { "$ref": "#/entities/OrderTracker" },
       "description": "Non-PII order status lookup keyed by unique orderCode"
+    },
+    "/payment_sms_records/{recordId}": {
+      "schema": { "$ref": "#/entities/PaymentSmsRecord" },
+      "description": "Incoming payment SMS records for Admin review and automated verification"
+    },
+    "/payment_sms_claims/{claimHash}": {
+      "schema": { "$ref": "#/entities/PaymentSmsClaim" },
+      "description": "Zero-PII SHA-256 payment claim lookup tokens (exact-get only, never listable publicly)"
     },
     "/website_settings/{settingId}": {
       "schema": { "$ref": "#/entities/WebsiteSettings" },

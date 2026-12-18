@@ -15,7 +15,11 @@ import {
   fetchPublicSnapshotFromFirestore,
   verifyFirebaseLiveConnection,
 } from '../services/firestoreService';
-import { DEFAULT_BACKGROUND_MUSIC, DEFAULT_BANNER_SETTINGS } from '../services/seedData';
+import {
+  DEFAULT_BACKGROUND_MUSIC,
+  DEFAULT_BANNER_SETTINGS,
+  normalizePaymentSettings,
+} from '../services/seedData';
 import type { CmsStateSnapshot } from '../types';
 import { BackgroundMusicModule } from './modules/BackgroundMusicModule';
 import { BannersModule } from './modules/BannersModule';
@@ -70,10 +74,7 @@ export function AdminDashboardPage() {
             ...(cloud.settings.backgroundMusic || {}),
           },
         },
-        paymentSettings: {
-          ...emptyBase.paymentSettings,
-          ...cloud.paymentSettings,
-        },
+        paymentSettings: normalizePaymentSettings(cloud.paymentSettings),
       });
       setIsFallback(!isFirebaseAdmin);
       await refreshCms();
@@ -349,6 +350,7 @@ export function AdminDashboardPage() {
             <OrdersModule
               orders={cms.orders || []}
               paymentSettings={cms.paymentSettings}
+              smsRecords={cms.paymentSmsRecords || []}
               onRefresh={loadAll}
             />
           )}

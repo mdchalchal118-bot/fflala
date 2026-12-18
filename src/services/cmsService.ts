@@ -4,6 +4,8 @@ import type {
   OrderStatus,
   OrderTracker,
   OrderType,
+  PaymentSmsProvider,
+  PaymentSmsRecord,
   WebsitePublicSettings,
 } from '../types';
 import {
@@ -11,10 +13,14 @@ import {
   DEFAULT_BANNER_SETTINGS,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
+  normalizePaymentSettings,
 } from './seedData';
 import {
+  addPaymentSmsRecordsBatch,
+  autoMatchPendingOrdersWithSms,
   createOrderAtomic,
   deleteContactMessage,
+  deletePaymentSmsRecord,
   incrementToolDownload,
   lookupOrderTracker,
   markNotificationRead,
@@ -22,6 +28,7 @@ import {
   submitContactMessage,
   updateContactMessageStatus,
   updateOrderStatusAtomic,
+  updatePaymentSmsStatus,
 } from './firestoreService';
 
 export function formatCmsSaveError(err: unknown): string {
@@ -146,10 +153,10 @@ function mergeWithBaseSettings(
         ...(incoming.settings?.backgroundMusic || {}),
       },
     },
-    paymentSettings: {
+    paymentSettings: normalizePaymentSettings({
       ...base.paymentSettings,
       ...(incoming.paymentSettings || {}),
-    },
+    }),
   };
 }
 
@@ -400,34 +407,52 @@ export async function submitPublicOrder(input: {
   productName: string;
   amount: number;
   currency: string;
-  customerName: string;
+  customerName?: string;
   gameUidOrGuildId: string;
   guildDetails?: string;
-  contactInfo: string;
+  contactInfo?: string;
   paymentMethod: string;
   paymentReference: string;
   customerNotes?: string;
-}): Promise<{ orderId: string; orderCode: string }> {
+}): Promise<{ orderId: string; orderCode: string; status: OrderStatus; paymentVerified?: boolean }> {
+  const cleanUid = String(input.gameUidOrGuildId || '').trim() || 'N/A';
+  const rawContact = String(input.contactInfo || '').trim();
+  const normalizedInput = {
+    ...input,
+    customerName: String(input.customerName || '').trim() || 'Player',
+    gameUidOrGuildId: cleanUid,
+    contactInfo: rawContact.length >= 3 ? rawContact : `UID: ${cleanUid}`,
+  };
+
   // Primary: atomic Firestore order + non-PII tracker (works on Netlify & all hosts)
   try {
-    const created = await createOrderAtomic(input);
+    const created = await createOrderAtomic(normalizedInput);
     // Optional best-effort mirror to local Express store
     void fetch('/api/public/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, orderCode: created.orderCode }),
+      body: JSON.stringify({
+        ...normalizedInput,
+        orderCode: created.orderCode,
+        status: created.status,
+      }),
     }).catch(() => {});
     return created;
   } catch {
     const res = await fetch('/api/public/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+      body: JSON.stringify(normalizedInput),
     });
     if (!res.ok || !isJsonResponse(res)) {
       throw new Error('Could not submit order. Please check your connection and try again.');
     }
-    return (await res.json()) as { orderId: string; orderCode: string };
+    return (await res.json()) as {
+      orderId: string;
+      orderCode: string;
+      status: OrderStatus;
+      paymentVerified?: boolean;
+    };
   }
 }
 
@@ -557,4 +582,48 @@ export async function markAdminNotificationRead(id: string): Promise<void> {
     headers: buildAuthHeaders(),
   }).catch(() => {});
 }
+
+export async function addAdminPaymentSmsRecords(
+  records: Array<{
+    provider: PaymentSmsProvider;
+    trxId: string;
+    amount: number;
+    senderNumber?: string;
+    rawMessage?: string;
+    receivedAt?: string;
+  }>
+): Promise<{ added: number; skippedDuplicates: number; matchedCount: number; matchedCodes: string[] }> {
+  if (!auth.currentUser) {
+    throw new Error('Firebase-এ SMS রেকর্ড যোগ করতে Google Admin দিয়ে লগইন করুন।');
+  }
+  return addPaymentSmsRecordsBatch(records);
+}
+
+export async function syncPendingOrdersWithSms(): Promise<{
+  matchedCount: number;
+  matchedCodes: string[];
+}> {
+  if (!auth.currentUser) {
+    throw new Error('Firebase-এ Sync করতে Google Admin দিয়ে লগইন করুন।');
+  }
+  return autoMatchPendingOrdersWithSms();
+}
+
+export async function updateAdminPaymentSmsStatus(
+  record: PaymentSmsRecord,
+  status: 'unmatched' | 'ignored'
+): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Firebase-এ আপডেট করতে Google Admin দিয়ে লগইন করুন।');
+  }
+  return updatePaymentSmsStatus(record, status);
+}
+
+export async function deleteAdminPaymentSmsRecord(record: PaymentSmsRecord): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Firebase থেকে ডিলিট করতে Google Admin দিয়ে লগইন করুন।');
+  }
+  return deletePaymentSmsRecord(record);
+}
+
 

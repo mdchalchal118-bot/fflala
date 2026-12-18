@@ -6,30 +6,16 @@ import { ToastProvider } from './components/Toast';
 import { AuthProvider } from './hooks/useAuth';
 import { CmsProvider, useCmsState } from './hooks/useCmsState';
 import { PublicLayout } from './layouts/PublicLayout';
+import { ContactPage } from './pages/ContactPage';
+import { FreeFireShopPage } from './pages/FreeFireShopPage';
+import { GamingStorePage } from './pages/GamingStorePage';
+import { GuildGloryShopPage } from './pages/GuildGloryShopPage';
+import { HomePage } from './pages/HomePage';
+import { OrderTrackingPage } from './pages/OrderTrackingPage';
+import { ToolDetailsPage } from './pages/ToolDetailsPage';
 import { applyDynamicFavicon } from './utils/favicon';
 import { applyDynamicAccentTheme } from './utils/themeVars';
 
-const HomePage = React.lazy(() =>
-  import('./pages/HomePage').then((m) => ({ default: m.HomePage }))
-);
-const ToolDetailsPage = React.lazy(() =>
-  import('./pages/ToolDetailsPage').then((m) => ({ default: m.ToolDetailsPage }))
-);
-const GamingStorePage = React.lazy(() =>
-  import('./pages/GamingStorePage').then((m) => ({ default: m.GamingStorePage }))
-);
-const FreeFireShopPage = React.lazy(() =>
-  import('./pages/FreeFireShopPage').then((m) => ({ default: m.FreeFireShopPage }))
-);
-const GuildGloryShopPage = React.lazy(() =>
-  import('./pages/GuildGloryShopPage').then((m) => ({ default: m.GuildGloryShopPage }))
-);
-const OrderTrackingPage = React.lazy(() =>
-  import('./pages/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage }))
-);
-const ContactPage = React.lazy(() =>
-  import('./pages/ContactPage').then((m) => ({ default: m.ContactPage }))
-);
 const AdminLoginPage = React.lazy(() =>
   import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
 );
@@ -37,41 +23,29 @@ const AdminDashboardPage = React.lazy(() =>
   import('./admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
 
-function RouteFallback() {
+function AdminRouteFallback() {
   return (
-    <div className="min-h-[60vh] flex items-center justify-center bg-[#F3F6FB] text-sm text-[#4B5563]">
-      Loading view...
+    <div className="min-h-screen flex items-center justify-center bg-[#F3F6FB]">
+      <div className="w-7 h-7 rounded-full border-2 border-[#12B83B] border-t-transparent animate-spin" />
     </div>
   );
 }
 
 function PublicShell({ children }: { children: React.ReactNode }) {
-  const { cms, loading } = useCmsState();
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center px-4">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-7 h-7 rounded-full border-2 border-[#12B83B] border-t-transparent animate-spin" />
-          <p className="text-xs font-medium text-[#6B7280]">Loading...</p>
-        </div>
-      </div>
-    );
-  }
+  const { cms } = useCmsState();
   return <PublicLayout settings={cms.settings}>{children}</PublicLayout>;
 }
 
 function ThemeAndMetaSync() {
-  const { cms, loading } = useCmsState();
+  const { cms } = useCmsState();
   const { settings } = cms;
 
   useEffect(() => {
-    if (loading) return;
     applyDynamicAccentTheme(settings.primaryAccentColor);
     const iconUrl = settings.faviconUrl || settings.siteLogoUrl;
     const title = settings.pageTitle || settings.siteName;
     void applyDynamicFavicon(iconUrl, title);
   }, [
-    loading,
     settings.primaryAccentColor,
     settings.faviconUrl,
     settings.siteLogoUrl,
@@ -117,7 +91,7 @@ export default function App() {
             <ThemeAndMetaSync />
             <BrowserRouter>
               <VisitorMusicGate />
-              <Suspense fallback={<RouteFallback />}>
+              <Suspense fallback={<AdminRouteFallback />}>
                 <Routes>
                   <Route
                     path="/"

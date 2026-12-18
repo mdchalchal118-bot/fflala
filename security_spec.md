@@ -5,9 +5,10 @@
 2. **Draft & Private Tool Isolation**: Tools with `status != 'PUBLIC'` or `isPublished != true` are strictly invisible to non-admin `get` and `list` queries.
 3. **Private File Protection**: Files with `visibility == 'PRIVATE'` cannot be read, listed, or downloaded by non-admin users.
 4. **PII Isolation (Split Collection)**: Customer PII (`contactInfo`, `paymentReference`, `customerName`, `gameUidOrGuildId`, `internalNotes`) resides exclusively in `/orders/{orderId}` (Admin-only `get`/`list`/`update`/`delete`). Public status tracking uses `/order_trackers/{orderCode}` (no PII, `allow list: if isAdmin()`, `allow get` only by exact valid `orderCode`).
-5. **Atomic Order Integrity**: Every public order creation must atomically create both `/orders/{orderId}` and `/order_trackers/{orderCode}` in a single batch (`existsAfter`), starting strictly at `status == 'Pending'`, with `createdAt == request.time`. Customers cannot forge `'Completed'` or `'Confirmed'` statuses.
-6. **Privilege Escalation Prevention**: `/users/{uid}` strictly forbids `role` or `isAdmin` keys via `hasOnly()`. `/admins/{uid}` is writable only by verified admins.
-7. **Temporal & ID Integrity**: All document IDs are validated with `isValidId()`, all strings enforce `.size()` bounds, and timestamps enforce `request.time`.
+5. **Atomic Order & Instant SMS Claim Integrity**: Every public order creation must atomically create both `/orders/{orderId}` and `/order_trackers/{orderCode}` in a single batch (`existsAfter`), starting at `status == 'Pending'` unless proven in the same atomic batch against an `'available'` `/payment_sms_claims/{claimHash}` matching `amount` (which is simultaneously marked `'claimed'`). Customers cannot forge `'Completed'` or `'Confirmed'` statuses without a valid unused SMS claim.
+6. **Payment SMS Isolation**: Raw SMS records (`/payment_sms_records`) are Admin-only. Public instant verification uses only exact SHA-256(`TrxID|Amount`) lookup on `/payment_sms_claims/{claimHash}` with `allow list: if isAdmin()`.
+7. **Privilege Escalation Prevention**: `/users/{uid}` strictly forbids `role` or `isAdmin` keys via `hasOnly()`. `/admins/{uid}` is writable only by verified admins.
+8. **Temporal & ID Integrity**: All document IDs are validated with `isValidId()` (or `isValidClaimHash()`), all strings enforce `.size()` bounds, and timestamps enforce `request.time`.
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. **Self-Admin Registration**: Non-admin authenticated user attempts `setDoc(doc(db, 'admins', uid), { role: 'super_admin' })` -> `PERMISSION_DENIED`.

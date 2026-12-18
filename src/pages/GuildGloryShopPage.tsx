@@ -1,13 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Check, CheckCircle2, Clock, Copy, Shield, ShieldAlert, X } from 'lucide-react';
+import { ArrowLeft, Check, Clock, Copy, Shield, ShieldAlert, X } from 'lucide-react';
 import { CardBanner } from '../components/CardBanner';
+import {
+  PaymentVerificationDisclaimerBanner,
+  ServerProcessingPatienceNotice,
+} from '../components/CheckoutNotices';
+import { LiveOrderStatusPanel } from '../components/LiveOrderStatusPanel';
 import { useToast } from '../components/Toast';
 import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
 import { submitPublicOrder } from '../services/cmsService';
-import type { GloryPackage } from '../types';
+import type { GloryPackage, OrderStatus } from '../types';
+import { isPaidServiceItem } from '../utils/unlockedTools';
 
 export function GuildGloryShopPage() {
   const { notify } = useToast();
@@ -23,15 +29,13 @@ export function GuildGloryShopPage() {
 
   const [selectedPkg, setSelectedPkg] = useState<GloryPackage | null>(null);
 
-  const [customerName, setCustomerName] = useState('');
   const [guildId, setGuildId] = useState('');
-  const [guildDetails, setGuildDetails] = useState('');
-  const [contactInfo, setContactInfo] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
-  const [customerNotes, setCustomerNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmedCode, setConfirmedCode] = useState<string | null>(null);
+  const [confirmedStatus, setConfirmedStatus] = useState<OrderStatus>('Pending');
+  const [confirmedProductName, setConfirmedProductName] = useState<string>('');
 
   const enabledPayments = useMemo(
     () => (paymentSettings.methods || []).filter((m) => m.isEnabled),
@@ -39,21 +43,38 @@ export function GuildGloryShopPage() {
   );
 
   const activePaymentConfig = useMemo(
-    () => enabledPayments.find((m) => m.name === paymentMethod) || enabledPayments[0],
+    () => enabledPayments.find((m) => m.name === paymentMethod) || enabledPayments[0] || null,
     [enabledPayments, paymentMethod]
   );
+
+  useEffect(() => {
+    if (enabledPayments.length === 0) {
+      setPaymentMethod('');
+      return;
+    }
+    if (!enabledPayments.some((m) => m.name === paymentMethod)) {
+      setPaymentMethod(enabledPayments[0].name);
+    }
+  }, [enabledPayments, paymentMethod]);
 
   function openModal(pkg: GloryPackage) {
     setSelectedPkg(pkg);
     setConfirmedCode(null);
-    if (!paymentMethod && enabledPayments[0]) {
-      setPaymentMethod(enabledPayments[0].name);
-    }
+    setConfirmedStatus('Pending');
+    setConfirmedProductName('');
+    setPaymentMethod(enabledPayments[0]?.name || '');
   }
 
   function closeModal() {
     setSelectedPkg(null);
   }
+
+  const checkoutAmount = selectedPkg
+    ? isPaidServiceItem(selectedPkg)
+      ? Number(selectedPkg.price) || 0
+      : 0
+    : 0;
+  const isFreePkg = Boolean(selectedPkg && checkoutAmount <= 0);
 
   async function handleOrderSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,31 +83,39 @@ export function GuildGloryShopPage() {
       notify('Invalid Guild ID', 'error', 'Enter a valid Free Fire Guild ID.');
       return;
     }
+    if (!isFreePkg) {
+      if (!activePaymentConfig) {
+        notify('Checkout unavailable', 'error', 'No public Instant Pay method is currently active.');
+        return;
+      }
+      if (paymentReference.trim().length < 4) {
+        notify('Invalid TrxID', 'error', 'Please enter a valid Transaction ID (TrxID).');
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {
-      const { orderCode } = await submitPublicOrder({
+      const result = await submitPublicOrder({
         orderType: 'GUILD_GLORY_BOT',
         productId: selectedPkg.id,
         productName: selectedPkg.name,
-        amount: selectedPkg.price,
+        amount: checkoutAmount,
         currency: selectedPkg.currency || cms.settings.currency || 'BDT',
-        customerName,
         gameUidOrGuildId: guildId.trim(),
-        guildDetails,
-        contactInfo,
-        paymentMethod: paymentMethod || activePaymentConfig?.name || 'Manual Transfer',
-        paymentReference,
-        customerNotes,
+        paymentMethod: isFreePkg ? 'FREE' : activePaymentConfig?.name || 'Instant Pay',
+        paymentReference: isFreePkg ? 'FREE_CLAIM' : paymentReference.trim(),
       });
-      setConfirmedCode(orderCode);
-      setCustomerName('');
+      setConfirmedCode(result.orderCode);
+      setConfirmedStatus(result.status);
+      setConfirmedProductName(selectedPkg.name);
       setGuildId('');
-      setGuildDetails('');
-      setContactInfo('');
       setPaymentReference('');
-      setCustomerNotes('');
-      notify('Guild Glory order submitted', 'success', `Order Code: ${orderCode}`);
+      notify(
+        result.status === 'Confirmed' ? 'Instant Pay Verified!' : 'Guild Glory order submitted',
+        'success',
+        `Order Code: ${result.orderCode}`
+      );
     } catch (err) {
       notify(
         'Order failed',
@@ -221,16 +250,22 @@ export function GuildGloryShopPage() {
 
                 <div className="pt-2.5 sm:pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
                   <div className="tabular-nums min-w-0">
-                    <div className="flex items-baseline gap-1.5 flex-wrap">
-                      <p className="font-display text-sm sm:text-lg font-bold text-[#12B83B] truncate">
-                        {pkg.price} {pkg.currency}
-                      </p>
-                      {pkg.oldPrice && pkg.oldPrice > pkg.price && (
-                        <span className="text-xs text-[#9CA3AF] line-through">
-                          {pkg.oldPrice} {pkg.currency}
-                        </span>
-                      )}
-                    </div>
+                    {isPaidServiceItem(pkg) ? (
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
+                        <p className="font-display text-sm sm:text-lg font-bold text-[#12B83B] truncate">
+                          {pkg.price} {pkg.currency}
+                        </p>
+                        {pkg.oldPrice && pkg.oldPrice > pkg.price && (
+                          <span className="text-xs text-[#9CA3AF] line-through">
+                            {pkg.oldPrice} {pkg.currency}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-[#0E8A2B] font-display text-xs font-extrabold">
+                        FREE
+                      </span>
+                    )}
                     <p
                       className={`text-[11px] font-semibold sm:hidden ${
                         pkg.inStock ? 'text-[#12B83B]' : 'text-rose-600'
@@ -246,16 +281,18 @@ export function GuildGloryShopPage() {
                       rel={pkg.purchaseLink.startsWith('http') ? 'noopener noreferrer' : undefined}
                       className="btn-3d btn-3d-green w-full sm:w-auto px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap shrink-0"
                     >
-                      {pkg.buttonText || 'Purchase'}
+                      {pkg.buttonText || (isPaidServiceItem(pkg) ? 'Purchase' : 'Claim Free')}
                     </a>
                   ) : (
                     <button
                       type="button"
                       disabled={!pkg.inStock}
                       onClick={() => openModal(pkg)}
-                      className="btn-3d btn-3d-green w-full sm:w-auto px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="btn-3d btn-3d-green w-full sm:w-auto px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
-                      {pkg.inStock ? pkg.buttonText || 'Purchase' : 'Out of Stock'}
+                      {pkg.inStock
+                        ? pkg.buttonText || (isPaidServiceItem(pkg) ? 'Purchase' : 'Claim Free')
+                        : 'Out of Stock'}
                     </button>
                   )}
                 </div>
@@ -282,7 +319,7 @@ export function GuildGloryShopPage() {
               initial={{ opacity: 0, scale: 0.96, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
-              className="relative z-10 w-full max-w-lg rounded-[18px] bg-white border border-slate-200 p-6 shadow-2xl my-8"
+              className="relative z-10 w-full max-w-lg rounded-[18px] bg-white border border-slate-200 p-6 shadow-2xl my-8 max-h-[92vh] overflow-y-auto"
             >
               <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200">
                 <div>
@@ -293,7 +330,10 @@ export function GuildGloryShopPage() {
                     {selectedPkg.name}
                   </h2>
                   <p className="font-display text-sm font-bold text-[#12B83B] tabular-nums mt-1">
-                    {selectedPkg.gloryTarget} · {selectedPkg.price} {selectedPkg.currency}
+                    {selectedPkg.gloryTarget} ·{' '}
+                    {isFreePkg
+                      ? 'Free (0 BDT)'
+                      : `${checkoutAmount} ${selectedPkg.currency}`}
                   </p>
                 </div>
                 <button
@@ -307,193 +347,143 @@ export function GuildGloryShopPage() {
               </div>
 
               {confirmedCode ? (
-                <div className="py-6 space-y-5">
-                  <div className="flex items-center gap-3 text-[#12B83B]">
-                    <CheckCircle2 className="w-6 h-6 shrink-0" />
-                    <div>
-                      <h3 className="font-display text-lg font-semibold text-[#111827]">
-                        Guild Order Submitted
-                      </h3>
-                      <p className="text-xs text-[#4B5563]">
-                        Track verification and bot scheduling using your Order Code below.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                    <span className="font-mono text-lg font-bold text-[#111827] tabular-nums">
-                      {confirmedCode}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(confirmedCode);
-                        notify('Copied Order Code', 'success', confirmedCode);
-                      }}
-                      className="btn-3d btn-3d-glass inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      Copy
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Link
-                      to={`/track-order?code=${confirmedCode}`}
-                      className="btn-3d btn-3d-green flex-1 text-center px-4 py-2.5 text-sm font-semibold"
-                    >
-                      Track Order Status
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={closeModal}
-                      className="btn-3d btn-3d-glass px-4 py-2.5 text-sm font-medium"
-                    >
-                      Close
-                    </button>
-                  </div>
-                </div>
+                <LiveOrderStatusPanel
+                  orderCode={confirmedCode}
+                  initialStatus={confirmedStatus}
+                  productName={confirmedProductName}
+                  onClose={closeModal}
+                />
               ) : (
                 <form onSubmit={handleOrderSubmit} className="mt-5 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                        Your Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={120}
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="Guild Leader / Contact Name"
-                        className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827] focus:outline-none focus:border-[#12B83B]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                        Guild ID *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={64}
-                        value={guildId}
-                        onChange={(e) => setGuildId(e.target.value)}
-                        placeholder="e.g. 3019485712"
-                        className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
-                      />
-                    </div>
-                  </div>
-
                   <div>
                     <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                      Required Guild Information (Guild Name, Level, Open Slots) *
+                      Guild ID *
                     </label>
                     <input
                       type="text"
                       required
-                      maxLength={350}
-                      value={guildDetails}
-                      onChange={(e) => setGuildDetails(e.target.value)}
-                      placeholder="e.g. FF LALA Guild · Level 5 · 2 open slots · Auto-approve off"
-                      className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827] focus:outline-none focus:border-[#12B83B]"
+                      maxLength={64}
+                      value={guildId}
+                      onChange={(e) => setGuildId(e.target.value)}
+                      placeholder="e.g. 3019485712"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                      Contact Information (WhatsApp / Telegram / Discord) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={160}
-                      value={contactInfo}
-                      onChange={(e) => setContactInfo(e.target.value)}
-                      placeholder="WhatsApp or Telegram contact"
-                      className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827] focus:outline-none focus:border-[#12B83B]"
-                    />
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <label className="block text-xs font-medium text-[#4B5563]">
-                      Payment Method *
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {enabledPayments.map((method) => (
-                        <button
-                          key={method.id}
-                          type="button"
-                          onClick={() => setPaymentMethod(method.name)}
-                          className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${
-                            paymentMethod === method.name
-                              ? 'bg-[#12B83B]/10 border-[#12B83B] text-[#111827]'
-                              : 'bg-[#F8FAFC] border-slate-300 text-[#4B5563] hover:text-[#111827]'
-                          }`}
-                        >
-                          {method.name}
-                        </button>
-                      ))}
-                    </div>
-
-                    {activePaymentConfig && (
-                      <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                  {!isFreePkg && (
+                    <>
+                      <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#111827]">
-                            {activePaymentConfig.name} ({activePaymentConfig.accountType})
-                          </span>
-                          <span className="font-mono font-semibold text-[#2563EB] select-all">
-                            {activePaymentConfig.accountNumber}
+                          <label className="block text-xs font-medium text-[#4B5563]">
+                            Instant Pay Method *
+                          </label>
+                          <span className="text-[11px] font-bold text-[#0F9D32] tabular-nums">
+                            Payable: {checkoutAmount} {selectedPkg.currency}
                           </span>
                         </div>
-                        <p className="text-[#4B5563] leading-relaxed">
-                          {activePaymentConfig.instructions}
-                        </p>
+                        {enabledPayments.length === 0 ? (
+                          <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                            No Instant Pay methods are currently public. Please check back soon.
+                          </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-3 gap-2">
+                              {enabledPayments.map((method) => (
+                                <button
+                                  key={method.id}
+                                  type="button"
+                                  onClick={() => setPaymentMethod(method.name)}
+                                  className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                    activePaymentConfig?.id === method.id
+                                      ? 'bg-[#12B83B]/10 border-[#12B83B] text-[#111827]'
+                                      : 'bg-[#F8FAFC] border-slate-300 text-[#4B5563] hover:text-[#111827]'
+                                  }`}
+                                >
+                                  {method.name}
+                                </button>
+                              ))}
+                            </div>
+
+                            {activePaymentConfig && (
+                              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#111827]">
+                                    {activePaymentConfig.name} ({activePaymentConfig.accountType})
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono font-bold text-[#2563EB] select-all">
+                                      {activePaymentConfig.accountNumber}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void navigator.clipboard.writeText(
+                                          activePaymentConfig.accountNumber
+                                        );
+                                        notify(
+                                          'Copied Number',
+                                          'success',
+                                          activePaymentConfig.accountNumber
+                                        );
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white text-[#4B5563] hover:text-[#111827] cursor-pointer text-[11px] font-medium"
+                                      title="Copy account number"
+                                    >
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copy</span>
+                                    </button>
+                                  </div>
+                                </div>
+                                <p className="text-[#4B5563] leading-relaxed">
+                                  {activePaymentConfig.instructions}
+                                </p>
+                              </div>
+                            )}
+
+                            <PaymentVerificationDisclaimerBanner />
+                          </>
+                        )}
                       </div>
-                    )}
-                  </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                      Transaction ID / Payment Reference *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={120}
-                      value={paymentReference}
-                      onChange={(e) => setPaymentReference(e.target.value)}
-                      placeholder="Paste TrxID or sender number"
-                      className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
-                    />
-                  </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
+                          Transaction ID (TrxID) *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={4}
+                          maxLength={120}
+                          value={paymentReference}
+                          onChange={(e) => setPaymentReference(e.target.value)}
+                          placeholder="Paste TrxID (e.g. BL98A12XY)"
+                          className="w-full px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm font-mono text-[#111827] focus:outline-none focus:border-[#12B83B]"
+                        />
+                      </div>
+                    </>
+                  )}
 
-                  <div>
-                    <label className="block text-xs font-medium text-[#4B5563] mb-1.5">
-                      Additional Instructions (Optional)
-                    </label>
-                    <textarea
-                      rows={2}
-                      maxLength={450}
-                      value={customerNotes}
-                      onChange={(e) => setCustomerNotes(e.target.value)}
-                      placeholder="Preferred schedule window or officer note"
-                      className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-slate-300 text-sm text-[#111827] focus:outline-none focus:border-[#12B83B]"
-                    />
-                  </div>
+                  {isFreePkg && (
+                    <div className="flex items-start gap-2 text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#12B83B]" />
+                      <span>
+                        Free package — কোনো পেমেন্ট বা TrxID লাগবে না। সরাসরি ক্লেইম করুন।
+                      </span>
+                    </div>
+                  )}
 
-                  <div className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                    <span>
-                      Admin verifies payment before activating guild bot sessions.
-                    </span>
-                  </div>
+                  <ServerProcessingPatienceNotice />
 
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60"
+                    disabled={submitting || (!isFreePkg && enabledPayments.length === 0)}
+                    className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
                   >
-                    {submitting ? 'Submitting Order...' : 'Submit Guild Glory Order'}
+                    {submitting
+                      ? 'Submitting Order...'
+                      : isFreePkg
+                      ? 'Claim Free Package'
+                      : 'Submit Guild Glory Order'}
                   </button>
                 </form>
               )}

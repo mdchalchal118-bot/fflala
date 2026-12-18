@@ -1,9 +1,37 @@
 import type {
   BackgroundMusicConfig,
   BannerSettings,
+  PaymentMethodConfig,
   PaymentSettings,
   WebsitePublicSettings,
 } from '../types';
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  {
+    id: 'bkash',
+    name: 'bKash',
+    accountNumber: '01700-000000',
+    accountType: 'Personal (Send Money)',
+    instructions: 'bKash-এ Send Money করে Transaction ID (TrxID) নিচের ঘরে দিয়ে সাবমিট করুন।',
+    isEnabled: true,
+  },
+  {
+    id: 'nagad',
+    name: 'Nagad',
+    accountNumber: '01800-000000',
+    accountType: 'Personal (Send Money)',
+    instructions: 'Nagad-এ Send Money করে Transaction ID (TrxID) নিচের ঘরে দিয়ে সাবমিট করুন।',
+    isEnabled: false,
+  },
+  {
+    id: 'rocket',
+    name: 'Rocket',
+    accountNumber: '01900-000000',
+    accountType: 'Personal (Send Money)',
+    instructions: 'Rocket-এ Send Money করে Transaction ID (TrxID) নিচের ঘরে দিয়ে সাবমিট করুন।',
+    isEnabled: false,
+  },
+];
 
 export const DEFAULT_BANNER_SETTINGS: BannerSettings = {
   mobileHeightPx: 210,
@@ -75,5 +103,26 @@ export const DEFAULT_PUBLIC_SETTINGS: WebsitePublicSettings = {
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   id: 'payments',
   currency: 'BDT',
-  methods: [],
+  methods: DEFAULT_PAYMENT_METHODS,
 };
+
+export function normalizePaymentSettings(
+  raw?: Partial<PaymentSettings> | null
+): PaymentSettings {
+  if (!raw) {
+    return {
+      ...DEFAULT_PAYMENT_SETTINGS,
+      methods: DEFAULT_PAYMENT_METHODS.map((m) => ({ ...m })),
+    };
+  }
+  const hasSavedMethods = Array.isArray(raw.methods) && raw.methods.length > 0;
+  return {
+    id: 'payments',
+    currency: raw.currency || 'BDT',
+    methods: hasSavedMethods
+      ? raw.methods!.map((m) => ({ ...m }))
+      : DEFAULT_PAYMENT_METHODS.map((m) => ({ ...m })),
+    ...(raw.updatedAt ? { updatedAt: raw.updatedAt } : {}),
+  };
+}
+
