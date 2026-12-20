@@ -1,6 +1,0 @@
-/api/payments/securepay/create  /.netlify/functions/securepay-create  200!
-/api/payments/securepay/verify  /.netlify/functions/securepay-verify  200!
-/api/payments/securepay/health  /.netlify/functions/securepay-health  200!
-/api/payments/securepay/*       /.netlify/functions/securepay/:splat  200!
-/uploads/*                      /404.html                             404
-/*                              /index.html                           200
