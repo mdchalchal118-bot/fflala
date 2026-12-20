@@ -39,6 +39,7 @@ interface AuthContextValue {
   isFirebaseAdmin: boolean;
   adminChecking: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   clearAuthError: () => void;
   loginWithPasscode: (password: string) => Promise<PasscodeLoginResult>;
   signInWithGoogle: () => Promise<void>;
@@ -53,6 +54,20 @@ const REDIRECT_FALLBACK_CODES = new Set([
   'auth/operation-not-supported-in-this-environment',
 ]);
 
+async function fetchAdminDocWithRetry(uid: string) {
+  const ref = doc(db, 'admins', uid);
+  try {
+    return await getDoc(ref);
+  } catch (err) {
+    const code = getAuthErrorCode(err);
+    if (code === 'unavailable' || code === 'deadline-exceeded') {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      return await getDoc(ref);
+    }
+    throw err;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseReady, setFirebaseReady] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
@@ -61,6 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isPasscodeAdmin, setIsPasscodeAdmin] = useState(false);
   const [adminChecking, setAdminChecking] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
 
   const roleCheckSeqRef = useRef(0);
   const googleSignInBusyRef = useRef(false);
@@ -70,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearAuthError = useCallback(() => {
     lastRoleErrorRef.current = null;
     setAuthError(null);
+    setAuthErrorCode(null);
   }, []);
 
   const checkAdminRole = useCallback(async (currentUser: User | null): Promise<boolean> => {
@@ -94,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           setIsFirebaseAdmin(false);
           setAuthError(msg);
+          setAuthErrorCode('auth/email-not-verified');
         }
         return false;
       }
@@ -106,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(currentUser);
           setIsFirebaseAdmin(true);
           setAuthError(null);
+          setAuthErrorCode(null);
         }
         try {
           const adminRef = doc(db, 'admins', currentUser.uid);
@@ -125,13 +144,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return true;
       }
 
-      const adminDoc = await getDoc(doc(db, 'admins', currentUser.uid));
+      const adminDoc = await fetchAdminDocWithRetry(currentUser.uid);
       const allowed = adminDoc.exists();
       if (allowed) {
         if (seq === roleCheckSeqRef.current) {
           setUser(currentUser);
           setIsFirebaseAdmin(true);
           setAuthError(null);
+          setAuthErrorCode(null);
         }
         return true;
       }
@@ -144,14 +164,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setIsFirebaseAdmin(false);
         setAuthError(rejectedMsg);
+        setAuthErrorCode('auth/not-admin');
       }
       return false;
     } catch (err) {
+      const code = getAuthErrorCode(err);
       const msg = formatGoogleAuthError(err);
       lastRoleErrorRef.current = msg;
       if (seq === roleCheckSeqRef.current) {
         setIsFirebaseAdmin(false);
         setAuthError(msg);
+        setAuthErrorCode(code || null);
       }
       return false;
     } finally {
@@ -176,8 +199,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async function initFirebaseAuth() {
       await persistenceReady;
 
-      // Resolve any pending OAuth redirect BEFORE settling firebaseReady
-      // so mobile/redirect logins never flash unauthenticated or bounce between routes.
       let handledRedirectUser = false;
       try {
         const redirectResult = await getRedirectResult(auth);
@@ -189,12 +210,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (active) {
           setAuthError(formatGoogleAuthError(err));
+          setAuthErrorCode(getAuthErrorCode(err) || null);
         }
       }
 
       if (!active) return;
 
-      // Immediately verify already-persisted user after authStateReady() before registering listener
       if (!handledRedirectUser && auth.currentUser) {
         setUser(auth.currentUser);
         await checkAdminRole(auth.currentUser);
@@ -248,6 +269,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     googleSignInBusyRef.current = true;
     lastRoleErrorRef.current = null;
     setAuthError(null);
+    setAuthErrorCode(null);
     setAdminChecking(true);
     try {
       await persistenceReady;
@@ -266,14 +288,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await signInWithRedirect(auth, googleProvider);
           return;
         } catch (redirectErr) {
+          const redirectCode = getAuthErrorCode(redirectErr);
           const redirectMsg = formatGoogleAuthError(redirectErr);
           setAuthError(redirectMsg);
+          setAuthErrorCode(redirectCode || null);
           setAdminChecking(false);
           throw new Error(redirectMsg);
         }
       }
       const message = formatGoogleAuthError(err);
       setAuthError(message);
+      setAuthErrorCode(code || null);
       setAdminChecking(false);
       throw new Error(message);
     } finally {
@@ -285,6 +310,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await logoutAdminPasscodeApi();
     setIsPasscodeAdmin(false);
     setAuthError(null);
+    setAuthErrorCode(null);
     if (auth.currentUser) {
       await firebaseSignOut(auth);
     }
@@ -314,6 +340,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isFirebaseAdmin,
         adminChecking,
         authError,
+        authErrorCode,
         clearAuthError,
         loginWithPasscode,
         signInWithGoogle,

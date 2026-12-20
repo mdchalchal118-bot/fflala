@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Cloud, LogIn, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  Activity,
+  Cloud,
+  Copy,
+  ExternalLink,
+  LogIn,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useToast } from '../components/Toast';
+import {
+  FIREBASE_AUTH_SETTINGS_URL,
+  FIREBASE_CONFIG,
+  getCurrentHostname,
+  isUnauthorizedDomainError,
+} from '../firebase/config';
 import { useAuth } from '../hooks/useAuth';
 import { useCmsState } from '../hooks/useCmsState';
 import { AdminLayout, type AdminSection } from '../layouts/AdminLayout';
@@ -38,6 +53,7 @@ export function AdminDashboardPage() {
     isFirebaseAdmin,
     adminChecking,
     authError,
+    authErrorCode,
     signInWithGoogle,
     signOut,
   } = useAuth();
@@ -79,11 +95,7 @@ export function AdminDashboardPage() {
       setIsFallback(!isFirebaseAdmin);
       await refreshCms();
     } catch (err) {
-      notify(
-        'Error loading dashboard data',
-        'error',
-        formatCmsSaveError(err)
-      );
+      notify('Error loading dashboard data', 'error', formatCmsSaveError(err));
     } finally {
       setLoading(false);
     }
@@ -94,6 +106,16 @@ export function AdminDashboardPage() {
       void loadAll();
     }
   }, [authReady, adminChecking, isAdmin, loadAll]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (authReady && !adminChecking && isAdmin && firestoreError) {
+        void loadAll();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [authReady, adminChecking, isAdmin, firestoreError, loadAll]);
 
   if (!authReady || adminChecking) {
     return (
@@ -106,6 +128,19 @@ export function AdminDashboardPage() {
 
   if (!isAdmin) {
     return <Navigate to="/admin/login" replace />;
+  }
+
+  const currentHost = getCurrentHostname();
+  const isDomainBlocked =
+    authErrorCode === 'auth/unauthorized-domain' || isUnauthorizedDomainError(authError);
+
+  async function handleCopyDomain() {
+    try {
+      await navigator.clipboard.writeText(currentHost);
+      notify('ডোমেইন কপি হয়েছে', 'success', currentHost);
+    } catch {
+      notify('কপি করা যায়নি', 'info', currentHost);
+    }
   }
 
   async function handleGoogleAdminSignIn() {
@@ -182,6 +217,8 @@ export function AdminDashboardPage() {
       siteName={cms.settings.siteName}
       siteLogoUrl={cms.settings.siteLogoUrl}
       isLocalFallback={isFallback}
+      firestoreLive={firestoreLive}
+      needsGoogleWriteAuth={!isFirebaseAdmin}
       onSignOut={() => void handleLogout()}
     >
       {/* Firebase Cloud Status Bar */}
@@ -215,13 +252,13 @@ export function AdminDashboardPage() {
                   {firestoreError
                     ? 'Firebase Live Sync Error'
                     : firestoreLive
-                    ? 'Firebase Live Database Connected (100% Live)'
+                    ? 'Firebase Live Database Connected (100% Auto-Connected)'
                     : 'Connecting to Firebase Live Database...'}
                 </p>
                 <p className="text-[11px] text-[#6B7280] truncate">
                   {firestoreError
                     ? firestoreError
-                    : `Signed in as ${user?.email || 'Admin'}${syncedTimeLabel ? ` · Last synced ${syncedTimeLabel}` : ''} — Netlify ও সব ডিভাইসে সরাসরি সেভ হবে।`}
+                    : `Signed in as ${user?.email || 'Admin'}${syncedTimeLabel ? ` · Last synced ${syncedTimeLabel}` : ''} — Netlify, Cloudflare Pages ও সব ডিভাইসে সরাসরি সেভ হবে।`}
                 </p>
               </div>
             </div>
@@ -232,7 +269,9 @@ export function AdminDashboardPage() {
                 onClick={() => void handleTestLiveConnection()}
                 className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
-                <Activity className={`w-3.5 h-3.5 text-[#2563EB] ${checkingConn ? 'animate-pulse' : ''}`} />
+                <Activity
+                  className={`w-3.5 h-3.5 text-[#2563EB] ${checkingConn ? 'animate-pulse' : ''}`}
+                />
                 <span>{checkingConn ? 'Testing...' : 'Test Live'}</span>
               </button>
               <button
@@ -241,15 +280,17 @@ export function AdminDashboardPage() {
                 onClick={() => void loadAll()}
                 className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-[#12B83B] ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-[#12B83B] ${loading ? 'animate-spin' : ''}`}
+                />
                 <span>Refresh Data</span>
               </button>
             </div>
           </>
         ) : (
           <>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0 mt-0.5">
                 <Cloud className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -257,12 +298,33 @@ export function AdminDashboardPage() {
                   Firebase-এ সেভ করতে Google Admin সাইন-ইন বাধ্যতামূলক
                 </p>
                 <p className="text-[11px] text-[#4B5563]">
-                  এখন শুধু লাইভ ডেটা দেখা যাচ্ছে। যেকোনো ব্যানার বা তথ্য Netlify-তে সেভ করতে "Sign In with Google" করুন।
+                  Firebase প্রোজেক্ট ({FIREBASE_CONFIG.projectId}) অটো-কানেক্টেড আছে এবং এখন লাইভ ডেটা দেখা যাচ্ছে। যেকোনো ব্যানার বা তথ্য Netlify ও Cloudflare Pages-এ সেভ করতে "Sign In with Google" করুন।
                 </p>
                 {authError && (
-                  <p className="mt-1.5 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
-                    {authError}
-                  </p>
+                  <div className="mt-2 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 space-y-2">
+                    <p className="leading-relaxed">{authError}</p>
+                    {isDomainBlocked && (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyDomain()}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-800 hover:bg-rose-100/70 font-semibold cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copy: {currentHost}</span>
+                        </button>
+                        <a
+                          href={FIREBASE_AUTH_SETTINGS_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-700 text-white hover:bg-rose-800 font-semibold"
+                        >
+                          <span>Firebase Authorized Domains খুলুন</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -273,7 +335,9 @@ export function AdminDashboardPage() {
                 onClick={() => void handleTestLiveConnection()}
                 className="btn-3d btn-3d-glass inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
-                <Activity className={`w-3.5 h-3.5 text-[#2563EB] ${checkingConn ? 'animate-pulse' : ''}`} />
+                <Activity
+                  className={`w-3.5 h-3.5 text-[#2563EB] ${checkingConn ? 'animate-pulse' : ''}`}
+                />
                 <span>{checkingConn ? 'Testing...' : 'Test Live'}</span>
               </button>
               <button

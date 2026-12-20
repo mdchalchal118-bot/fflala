@@ -304,7 +304,7 @@ export function BannerSlider({
         style={boxStyle}
         className={`responsive-banner-box ${
           isSmartFit ? 'responsive-banner-box--smart transition-[aspect-ratio] duration-300' : ''
-        } relative w-full overflow-hidden bg-slate-950 border border-slate-200/90 shadow-[0_14px_34px_-14px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] group select-none`}
+        } relative w-full overflow-hidden bg-slate-100 border border-slate-200/90 shadow-[0_14px_34px_-14px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] group select-none`}
       >
         <AnimatePresence initial={false} mode="sync">
           <motion.div
@@ -319,12 +319,12 @@ export function BannerSlider({
               youtubeId ? (
                 <div
                   style={mediaFilterStyle}
-                  className="relative w-full h-full bg-slate-950 overflow-hidden transition-[filter] duration-200"
+                  className="relative w-full h-full bg-slate-100 overflow-hidden transition-[filter] duration-200"
                 >
                   {!videoLoaded && !videoError && (
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 animate-pulse z-0"
+                      className="absolute inset-0 bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 animate-pulse z-0"
                     />
                   )}
                   {isInView && !videoError ? (
@@ -352,12 +352,12 @@ export function BannerSlider({
               ) : !videoError ? (
                 <div
                   style={mediaFilterStyle}
-                  className="relative w-full h-full bg-slate-950 overflow-hidden transition-[filter] duration-200"
+                  className="relative w-full h-full bg-slate-100 overflow-hidden transition-[filter] duration-200"
                 >
                   {!videoLoaded && (
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 animate-pulse z-0"
+                      className="absolute inset-0 bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 animate-pulse z-0"
                     />
                   )}
                   <video
@@ -394,7 +394,7 @@ export function BannerSlider({
                   className={`w-full h-full ${fitClass} object-center`}
                 />
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 p-4">
+                <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-500 p-4">
                   <Film className="w-8 h-8 text-[#12B83B] mb-2" />
                   <p className="text-xs font-medium text-center">
                     {current.title || 'Video unavailable'}

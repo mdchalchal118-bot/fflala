@@ -58,6 +58,8 @@ export function AdminLayout({
   siteName = 'FF LALA HUB',
   siteLogoUrl,
   isLocalFallback = false,
+  firestoreLive = false,
+  needsGoogleWriteAuth = false,
   onSignOut,
   children,
 }: {
@@ -68,6 +70,8 @@ export function AdminLayout({
   siteName?: string;
   siteLogoUrl?: string;
   isLocalFallback?: boolean;
+  firestoreLive?: boolean;
+  needsGoogleWriteAuth?: boolean;
   onSignOut: () => void;
   children: React.ReactNode;
 }) {
@@ -102,6 +106,9 @@ export function AdminLayout({
       })}
     </nav>
   );
+
+  const showOfflineBanner = !firestoreLive && isLocalFallback;
+  const showWriteAuthNotice = firestoreLive && needsGoogleWriteAuth;
 
   return (
     <div className="min-h-screen bg-[#F3F6FB] text-[#111827] flex">
@@ -240,11 +247,20 @@ export function AdminLayout({
           </div>
         </header>
 
-        {isLocalFallback && (
+        {showOfflineBanner && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              Firebase Cloud sync is not connected yet. Sign in with Google Admin above to save all cards, links, and music directly to Firebase for every visitor.
+              Firebase লাইভ সংযোগ পরীক্ষা করা হচ্ছে। সংযোগ আটকে থাকলে নিচের "Test Live" বাটনে ক্লিক করুন অথবা ইন্টারনেট সংযোগ যাচাই করুন।
+            </span>
+          </div>
+        )}
+
+        {showWriteAuthNotice && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              Firebase লাইভ ডেটাবেজ অটো-কানেক্টেড আছে (রিড-অনলি)। কার্ড, লিংক বা সেটিংস সেভ করতে নিচে "Sign In with Google" করুন।
             </span>
           </div>
         )}

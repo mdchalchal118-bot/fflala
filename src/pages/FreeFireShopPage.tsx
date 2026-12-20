@@ -7,6 +7,7 @@ import {
   PaymentVerificationDisclaimerBanner,
   ServerProcessingPatienceNotice,
 } from '../components/CheckoutNotices';
+import { LiveDataLoader } from '../components/LiveDataLoader';
 import { LiveOrderStatusPanel } from '../components/LiveOrderStatusPanel';
 import { SecurePayAutoPayPanel } from '../components/SecurePayCheckoutOption';
 import { useToast } from '../components/Toast';
@@ -252,14 +253,7 @@ export function FreeFireShopPage() {
       </div>
 
       {loading ? (
-        <div className="two-col-card-grid gap-3 sm:gap-5 lg:gap-6">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="h-56 sm:h-72 rounded-[18px] bg-white border border-slate-200 animate-pulse"
-            />
-          ))}
-        </div>
+        <LiveDataLoader label="লাইভ টপ-আপ প্যাকেজ লোড হচ্ছে..." />
       ) : filteredProducts.length === 0 ? (
         <div className="cyber-card p-10 text-center space-y-2">
           <Gem className="w-8 h-8 text-[#12B83B] mx-auto" />

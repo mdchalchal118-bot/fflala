@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { Download, ExternalLink, Lock, Wrench } from 'lucide-react';
 import { BannerSlider } from '../components/BannerSlider';
 import { CardBanner } from '../components/CardBanner';
+import { LiveDataLoader } from '../components/LiveDataLoader';
 import { useToast } from '../components/Toast';
 import { ToolCheckoutModal } from '../components/ToolCheckoutModal';
 import { TutorialVideoButton } from '../components/TutorialVideoButton';
@@ -107,11 +108,13 @@ export function HomePage() {
   return (
     <div className="space-y-4">
       {/* Hero Banner Slider (supports Image + Video + Admin size/width controls) */}
-      <BannerSlider
-        slides={homeSlides}
-        autoPlayMs={cms.settings.sliderAutoPlayMs || 4000}
-        bannerSettings={cms.settings.bannerSettings}
-      />
+      {!loading && homeSlides.length > 0 && (
+        <BannerSlider
+          slides={homeSlides}
+          autoPlayMs={cms.settings.sliderAutoPlayMs || 4000}
+          bannerSettings={cms.settings.bannerSettings}
+        />
+      )}
 
       {/* Home Page: ONLY the Tools section */}
       <section className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
@@ -129,18 +132,7 @@ export function HomePage() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
-            {[1, 2, 3, 4].map((n) => (
-              <div key={n} className="cyber-card overflow-hidden animate-pulse">
-                <div className="aspect-[16/10] w-full bg-slate-200/70" />
-                <div className="p-3 sm:p-4 space-y-2.5">
-                  <div className="h-2.5 w-1/2 bg-slate-200 rounded" />
-                  <div className="h-4 w-3/4 bg-slate-200 rounded" />
-                  <div className="h-8 w-full bg-slate-100 rounded-lg" />
-                </div>
-              </div>
-            ))}
-          </div>
+          <LiveDataLoader label="লাইভ টুলস ও আপডেট লোড হচ্ছে..." />
         ) : publicTools.length === 0 ? (
           <div className="cyber-card p-8 text-center">
             <p className="text-sm text-[#4B5563]">No tools published yet.</p>

@@ -19,6 +19,7 @@ import {
   PaymentVerificationDisclaimerBanner,
   ServerProcessingPatienceNotice,
 } from '../components/CheckoutNotices';
+import { LiveDataLoader } from '../components/LiveDataLoader';
 import { LiveOrderStatusPanel } from '../components/LiveOrderStatusPanel';
 import { SecurePayAutoPayPanel } from '../components/SecurePayCheckoutOption';
 import { useToast } from '../components/Toast';
@@ -363,11 +364,13 @@ export function GamingStorePage() {
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="space-y-4"
           >
-            <BannerSlider
-              slides={servicesSlides}
-              autoPlayMs={cms.settings.sliderAutoPlayMs || 4000}
-              bannerSettings={cms.settings.bannerSettings}
-            />
+            {!loading && servicesSlides.length > 0 && (
+              <BannerSlider
+                slides={servicesSlides}
+                autoPlayMs={cms.settings.sliderAutoPlayMs || 4000}
+                bannerSettings={cms.settings.bannerSettings}
+              />
+            )}
 
             <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
               <div className="flex items-center justify-between gap-2.5">
@@ -387,18 +390,7 @@ export function GamingStorePage() {
               </div>
 
               {loading ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="cyber-card overflow-hidden animate-pulse bg-white">
-                      <div className="aspect-[16/10] w-full bg-slate-200/70" />
-                      <div className="p-4 sm:p-5 space-y-3">
-                        <div className="h-3 w-1/2 bg-slate-200 rounded" />
-                        <div className="h-5 w-3/4 bg-slate-200 rounded" />
-                        <div className="h-9 w-full bg-slate-100 rounded-lg" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <LiveDataLoader label="লাইভ সার্ভিস লোড হচ্ছে..." />
               ) : serviceCards.length === 0 ? (
                 <div className="cyber-card p-10 text-center space-y-2">
                   <Sparkles className="w-8 h-8 text-[#12B83B] mx-auto" />
@@ -538,18 +530,7 @@ export function GamingStorePage() {
             </div>
 
             {loading ? (
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="cyber-card overflow-hidden animate-pulse bg-white">
-                    <div className="aspect-[16/10] w-full bg-slate-200/70" />
-                    <div className="p-3 sm:p-4 space-y-2.5">
-                      <div className="h-3 w-1/2 bg-slate-200 rounded" />
-                      <div className="h-4 w-3/4 bg-slate-200 rounded" />
-                      <div className="h-8 w-full bg-slate-100 rounded-lg" />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <LiveDataLoader label="প্যাকেজ লোড হচ্ছে..." />
             ) : activePackages?.type === 'glory' ? (
               activePackages.items.length === 0 ? (
                 <div className="cyber-card p-10 text-center space-y-2">

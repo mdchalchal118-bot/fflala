@@ -70,6 +70,7 @@ export default function App() {
     try {
       const legacyKeys = [
         'lala_hub_cms_fallback_v1',
+        'lala_hub_public_cache_v1',
         'lala_voice_enabled_v1',
         'lala_voice_lang_v1',
         'lala_voice_speed_v1',
