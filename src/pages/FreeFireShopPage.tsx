@@ -8,10 +8,15 @@ import {
   ServerProcessingPatienceNotice,
 } from '../components/CheckoutNotices';
 import { LiveOrderStatusPanel } from '../components/LiveOrderStatusPanel';
+import { SecurePayAutoPayPanel } from '../components/SecurePayCheckoutOption';
 import { useToast } from '../components/Toast';
 import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
-import { submitPublicOrder } from '../services/cmsService';
+import {
+  createSecurePayCheckout,
+  isSecurePayActive,
+  submitPublicOrder,
+} from '../services/cmsService';
 import type { OrderStatus, TopupProduct, TopupProductType } from '../types';
 import { isPaidServiceItem } from '../utils/unlockedTools';
 
@@ -45,6 +50,10 @@ export function FreeFireShopPage() {
   const [confirmedCode, setConfirmedCode] = useState<string | null>(null);
   const [confirmedStatus, setConfirmedStatus] = useState<OrderStatus>('Pending');
   const [confirmedProductName, setConfirmedProductName] = useState<string>('');
+  const [payChannel, setPayChannel] = useState<'securepay' | 'manual'>('manual');
+  const [securePayError, setSecurePayError] = useState('');
+
+  const securePayActive = isSecurePayActive(paymentSettings);
 
   const enabledPayments = useMemo(
     () => (paymentSettings.methods || []).filter((m) => m.isEnabled),
@@ -77,6 +86,8 @@ export function FreeFireShopPage() {
     setConfirmedStatus('Pending');
     setConfirmedProductName('');
     setPaymentMethod(enabledPayments[0]?.name || '');
+    setSecurePayError('');
+    setPayChannel(isSecurePayActive(paymentSettings) ? 'securepay' : 'manual');
   }
 
   function closeOrderModal() {
@@ -89,6 +100,57 @@ export function FreeFireShopPage() {
       : 0
     : 0;
   const isFreeProduct = Boolean(selectedProduct && checkoutAmount <= 0);
+  const usingSecurePay = Boolean(!isFreeProduct && securePayActive && payChannel === 'securepay');
+
+  async function handleSecurePayStart() {
+    if (!selectedProduct || !paymentSettings.securePay) return;
+    if (!/^[a-zA-Z0-9_-]{4,32}$/.test(playerUid.trim())) {
+      notify('Invalid Player UID', 'error', 'Enter a valid Free Fire UID (4–32 characters).');
+      return;
+    }
+    const currency = selectedProduct.currency || cms.settings.currency || 'BDT';
+    setSecurePayError('');
+    setSubmitting(true);
+    try {
+      const created = await submitPublicOrder({
+        orderType: 'FREE_FIRE_TOPUP',
+        productId: selectedProduct.id,
+        productName: selectedProduct.name,
+        amount: checkoutAmount,
+        currency,
+        gameUidOrGuildId: playerUid.trim(),
+        paymentMethod: 'SecurePay BD',
+        paymentReference: 'SP_AUTO_INIT',
+      });
+      const gateway = await createSecurePayCheckout({
+        orderCode: created.orderCode,
+        productName: selectedProduct.name,
+        amount: checkoutAmount,
+        currency,
+        gameUidOrGuildId: playerUid.trim(),
+        baseUrl: paymentSettings.securePay.baseUrl,
+        apiMode: paymentSettings.securePay.apiMode,
+      });
+      if (gateway.ok && gateway.paymentUrl) {
+        window.location.href = gateway.paymentUrl;
+        return;
+      }
+      const errMsg =
+        gateway.error ||
+        'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleOrderSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -397,7 +459,48 @@ export function FreeFireShopPage() {
                     />
                   </div>
 
-                  {!isFreeProduct && (
+                  {!isFreeProduct && securePayActive && (
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayChannel('securepay');
+                          setSecurePayError('');
+                        }}
+                        className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          payChannel === 'securepay'
+                            ? 'bg-white text-[#111827] shadow-xs'
+                            : 'text-[#4B5563]'
+                        }`}
+                      >
+                        SecurePay BD (Auto)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPayChannel('manual')}
+                        className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          payChannel === 'manual'
+                            ? 'bg-white text-[#111827] shadow-xs'
+                            : 'text-[#4B5563]'
+                        }`}
+                      >
+                        Manual Instant Pay
+                      </button>
+                    </div>
+                  )}
+
+                  {usingSecurePay && paymentSettings.securePay && (
+                    <SecurePayAutoPayPanel
+                      config={paymentSettings.securePay}
+                      amountLabel={`${checkoutAmount} ${selectedProduct.currency}`}
+                      submitting={submitting}
+                      errorMessage={securePayError}
+                      onPayClick={() => void handleSecurePayStart()}
+                      onSwitchToManual={() => setPayChannel('manual')}
+                    />
+                  )}
+
+                  {!isFreeProduct && !usingSecurePay && (
                     <>
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -501,17 +604,19 @@ export function FreeFireShopPage() {
 
                   <ServerProcessingPatienceNotice />
 
-                  <button
-                    type="submit"
-                    disabled={submitting || (!isFreeProduct && enabledPayments.length === 0)}
-                    className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Submitting Order...'
-                      : isFreeProduct
-                      ? 'Claim Free Package'
-                      : 'Confirm & Submit Order'}
-                  </button>
+                  {!usingSecurePay && (
+                    <button
+                      type="submit"
+                      disabled={submitting || (!isFreeProduct && enabledPayments.length === 0)}
+                      className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                    >
+                      {submitting
+                        ? 'Submitting Order...'
+                        : isFreeProduct
+                        ? 'Claim Free Package'
+                        : 'Confirm & Submit Order'}
+                    </button>
+                  )}
                 </form>
               )}
             </motion.div>

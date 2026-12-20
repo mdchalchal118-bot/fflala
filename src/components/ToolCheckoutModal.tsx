@@ -6,8 +6,14 @@ import {
   ServerProcessingPatienceNotice,
 } from './CheckoutNotices';
 import { LiveOrderStatusPanel } from './LiveOrderStatusPanel';
+import { SecurePayAutoPayPanel } from './SecurePayCheckoutOption';
 import { useToast } from './Toast';
-import { submitPublicOrder, trackPublicOrder } from '../services/cmsService';
+import {
+  createSecurePayCheckout,
+  isSecurePayActive,
+  submitPublicOrder,
+  trackPublicOrder,
+} from '../services/cmsService';
 import type { OrderStatus, OrderTracker, PaymentSettings, Tool } from '../types';
 
 export function ToolCheckoutModal({
@@ -39,6 +45,10 @@ export function ToolCheckoutModal({
 
   const [redeemCode, setRedeemCode] = useState('');
   const [redeeming, setRedeeming] = useState(false);
+  const [payChannel, setPayChannel] = useState<'securepay' | 'manual'>('manual');
+  const [securePayError, setSecurePayError] = useState('');
+
+  const securePayActive = isSecurePayActive(paymentSettings);
 
   const enabledPayments = useMemo(
     () => (paymentSettings.methods || []).filter((m) => m.isEnabled),
@@ -57,7 +67,9 @@ export function ToolCheckoutModal({
     setConfirmedStatus('Pending');
     setUnlockedNow(false);
     setRedeemCode('');
-  }, [tool?.id]);
+    setSecurePayError('');
+    setPayChannel(isSecurePayActive(paymentSettings) ? 'securepay' : 'manual');
+  }, [tool?.id, paymentSettings.securePay?.configured, paymentSettings.securePay?.enabled]);
 
   useEffect(() => {
     if (enabledPayments.length === 0) {
@@ -77,6 +89,55 @@ export function ToolCheckoutModal({
     },
     [tool, onUnlocked]
   );
+
+  async function handleSecurePayStart() {
+    if (!tool || !paymentSettings.securePay) return;
+    const amount = Math.max(0, Number(tool.price) || 0);
+    const currency = tool.currency || defaultCurrency || 'BDT';
+    const uidOrToolRef = playerUid.trim() || 'Tool Access';
+
+    setSecurePayError('');
+    setSubmitting(true);
+    try {
+      const created = await submitPublicOrder({
+        orderType: 'TOOL_ACCESS',
+        productId: tool.id,
+        productName: tool.name,
+        amount,
+        currency,
+        gameUidOrGuildId: uidOrToolRef,
+        paymentMethod: 'SecurePay BD',
+        paymentReference: 'SP_AUTO_INIT',
+      });
+      const gateway = await createSecurePayCheckout({
+        orderCode: created.orderCode,
+        productName: tool.name,
+        amount,
+        currency,
+        gameUidOrGuildId: uidOrToolRef,
+        baseUrl: paymentSettings.securePay.baseUrl,
+        apiMode: paymentSettings.securePay.apiMode,
+      });
+      if (gateway.ok && gateway.paymentUrl) {
+        window.location.href = gateway.paymentUrl;
+        return;
+      }
+      const errMsg =
+        gateway.error ||
+        'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleOrderSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -324,15 +385,56 @@ export function ToolCheckoutModal({
                       />
                     </div>
 
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="block text-xs font-medium text-[#4B5563]">
-                          Instant Pay Method *
-                        </label>
-                        <span className="text-[11px] font-bold text-[#0F9D32] tabular-nums">
-                          Payable: {priceLabel}
-                        </span>
+                    {securePayActive && (
+                      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayChannel('securepay');
+                            setSecurePayError('');
+                          }}
+                          className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            payChannel === 'securepay'
+                              ? 'bg-white text-[#111827] shadow-xs'
+                              : 'text-[#4B5563]'
+                          }`}
+                        >
+                          SecurePay BD (Auto)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPayChannel('manual')}
+                          className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            payChannel === 'manual'
+                              ? 'bg-white text-[#111827] shadow-xs'
+                              : 'text-[#4B5563]'
+                          }`}
+                        >
+                          Manual Instant Pay
+                        </button>
                       </div>
+                    )}
+
+                    {securePayActive && payChannel === 'securepay' && paymentSettings.securePay ? (
+                      <SecurePayAutoPayPanel
+                        config={paymentSettings.securePay}
+                        amountLabel={priceLabel}
+                        submitting={submitting}
+                        errorMessage={securePayError}
+                        onPayClick={() => void handleSecurePayStart()}
+                        onSwitchToManual={() => setPayChannel('manual')}
+                      />
+                    ) : (
+                      <>
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="block text-xs font-medium text-[#4B5563]">
+                              Instant Pay Method *
+                            </label>
+                            <span className="text-[11px] font-bold text-[#0F9D32] tabular-nums">
+                              Payable: {priceLabel}
+                            </span>
+                          </div>
 
                       {enabledPayments.length === 0 ? (
                         <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
@@ -414,15 +516,19 @@ export function ToolCheckoutModal({
                       />
                     </div>
 
-                    <ServerProcessingPatienceNotice />
+                        <ServerProcessingPatienceNotice />
 
-                    <button
-                      type="submit"
-                      disabled={submitting || enabledPayments.length === 0}
-                      className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
-                    >
-                      {submitting ? 'Verifying Instant Pay...' : `Confirm Instant Pay · ${priceLabel}`}
-                    </button>
+                        <button
+                          type="submit"
+                          disabled={submitting || enabledPayments.length === 0}
+                          className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                        >
+                          {submitting
+                            ? 'Verifying Instant Pay...'
+                            : `Confirm Instant Pay · ${priceLabel}`}
+                        </button>
+                      </>
+                    )}
                   </form>
                 )}
               </div>

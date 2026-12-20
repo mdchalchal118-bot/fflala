@@ -16,6 +16,10 @@ import {
   verifySessionToken,
   writeDatabase,
 } from './server/cmsStore.ts';
+import {
+  handleSecurePayCreate,
+  handleSecurePayVerify,
+} from './server/securepayProxy.ts';
 import type { CmsStateSnapshot, OrderStatus } from './src/types/index.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -265,6 +269,16 @@ async function startServer() {
       writeDatabase(db);
     }
     res.json({ ok: true });
+  });
+
+  app.post('/api/payments/securepay/create', async (req, res) => {
+    const result = await handleSecurePayCreate((req.body || {}) as Record<string, unknown>);
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/securepay/verify', async (req, res) => {
+    const result = await handleSecurePayVerify((req.body || {}) as Record<string, unknown>);
+    res.status(result.status).json(result.body);
   });
 
   // ---------------------------------------------------------------------------

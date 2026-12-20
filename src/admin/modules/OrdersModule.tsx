@@ -20,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useToast } from '../../components/Toast';
+import { SecurePaySettingsCard } from '../components/SecurePaySettingsCard';
 import {
   addAdminPaymentSmsRecords,
   deleteAdminPaymentSmsRecord,
@@ -936,14 +937,17 @@ export function OrdersModule({
         </div>
       )}
 
-      {/* TAB 3: Payment Method Visibility Controls (Public / Unpublished) */}
+      {/* TAB 3: SecurePay BD + Payment Method Visibility Controls (Public / Unpublished) */}
       {subTab === 'payments' && (
-        <form onSubmit={handleSavePayments} className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-[#111827]">
-                Instant Pay Visibility & Account Settings
-              </p>
+        <div className="space-y-5">
+          <SecurePaySettingsCard paymentSettings={paymentSettings} onRefresh={onRefresh} />
+
+          <form onSubmit={handleSavePayments} className="space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#111827]">
+                  Instant Pay Visibility & Account Settings
+                </p>
               <p className="text-xs text-[#6B7280]">
                 Toggle each method between <strong>Public</strong> (visible on customer checkout) and <strong>Unpublished</strong> (hidden from customers).
               </p>
@@ -1095,6 +1099,7 @@ export function OrdersModule({
             ))}
           </div>
         </form>
+        </div>
       )}
 
       {/* Inspect Order Modal */}

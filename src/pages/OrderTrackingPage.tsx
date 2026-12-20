@@ -19,6 +19,7 @@ const STATUS_STYLE: Record<OrderStatus, string> = {
 export function OrderTrackingPage() {
   const [searchParams] = useSearchParams();
   const initialCode = searchParams.get('code') || '';
+  const spStatus = (searchParams.get('sp_status') || '').toLowerCase();
 
   const [orderCode, setOrderCode] = useState(initialCode);
   const [result, setResult] = useState<OrderTracker | null>(null);
@@ -108,6 +109,18 @@ export function OrderTrackingPage() {
           {loading ? 'Checking...' : 'Check Status'}
         </button>
       </form>
+
+      {spStatus === 'success' && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900">
+          SecurePay BD থেকে ফিরে আসার জন্য ধন্যবাদ! নিচে আপনার অর্ডারের লাইভ স্ট্যাটাস দেখা যাচ্ছে। পেমেন্ট কনফার্ম হতে সাধারণত কিছু মুহূর্ত সময় লাগে।
+        </div>
+      )}
+
+      {spStatus === 'cancel' && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900">
+          SecurePay BD পেমেন্ট বাতিল করা হয়েছে। আপনি চাইলে পুনরায় চেষ্টা করতে পারেন অথবা ম্যানুয়াল Instant Pay দিয়ে অর্ডার করতে পারেন।
+        </div>
+      )}
 
       {error && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">

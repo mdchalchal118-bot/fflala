@@ -20,10 +20,15 @@ import {
   ServerProcessingPatienceNotice,
 } from '../components/CheckoutNotices';
 import { LiveOrderStatusPanel } from '../components/LiveOrderStatusPanel';
+import { SecurePayAutoPayPanel } from '../components/SecurePayCheckoutOption';
 import { useToast } from '../components/Toast';
 import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
-import { submitPublicOrder } from '../services/cmsService';
+import {
+  createSecurePayCheckout,
+  isSecurePayActive,
+  submitPublicOrder,
+} from '../services/cmsService';
 import type { GloryPackage, OrderStatus, OrderType, TopupProduct } from '../types';
 import { isPaidServiceItem } from '../utils/unlockedTools';
 import { isSafeAppLink, openExternalUrl } from '../utils/validation';
@@ -49,6 +54,10 @@ export function GamingStorePage() {
   const [confirmedCode, setConfirmedCode] = useState<string | null>(null);
   const [confirmedStatus, setConfirmedStatus] = useState<OrderStatus>('Pending');
   const [confirmedProductName, setConfirmedProductName] = useState<string>('');
+  const [payChannel, setPayChannel] = useState<'securepay' | 'manual'>('manual');
+  const [securePayError, setSecurePayError] = useState('');
+
+  const securePayActive = isSecurePayActive(paymentSettings);
 
   const servicesSlides = useMemo(
     () =>
@@ -197,6 +206,8 @@ export function GamingStorePage() {
     setConfirmedStatus('Pending');
     setConfirmedProductName('');
     setPaymentMethod(enabledPayments[0]?.name || '');
+    setSecurePayError('');
+    setPayChannel(isSecurePayActive(paymentSettings) ? 'securepay' : 'manual');
   }
 
   function closeCheckout() {
@@ -213,6 +224,68 @@ export function GamingStorePage() {
       : 0
     : 0;
   const isFreeTarget = Boolean(checkoutTarget && checkoutAmount <= 0);
+  const usingSecurePay = Boolean(!isFreeTarget && securePayActive && payChannel === 'securepay');
+
+  async function handleSecurePayStart() {
+    if (!checkoutTarget || !paymentSettings.securePay) return;
+    const isGlory = checkoutTarget.kind === 'GLORY';
+    if (isGlory && gameUidOrGuildId.trim().length < 3) {
+      notify('Invalid Guild ID', 'error', 'Enter a valid Free Fire Guild ID.');
+      return;
+    }
+    if (!isGlory && !/^[a-zA-Z0-9_-]{4,32}$/.test(gameUidOrGuildId.trim())) {
+      notify('Invalid Player UID', 'error', 'Enter a valid Free Fire UID (4–32 characters).');
+      return;
+    }
+
+    const orderType: OrderType = isGlory ? 'GUILD_GLORY_BOT' : 'FREE_FIRE_TOPUP';
+    const productId = isGlory ? checkoutTarget.pkg.id : checkoutTarget.product.id;
+    const productName = isGlory ? checkoutTarget.pkg.name : checkoutTarget.product.name;
+    const currency =
+      (isGlory ? checkoutTarget.pkg.currency : checkoutTarget.product.currency) || currencyDefault;
+
+    setSecurePayError('');
+    setSubmitting(true);
+    try {
+      const created = await submitPublicOrder({
+        orderType,
+        productId,
+        productName,
+        amount: checkoutAmount,
+        currency,
+        gameUidOrGuildId: gameUidOrGuildId.trim(),
+        paymentMethod: 'SecurePay BD',
+        paymentReference: 'SP_AUTO_INIT',
+      });
+      const gateway = await createSecurePayCheckout({
+        orderCode: created.orderCode,
+        productName,
+        amount: checkoutAmount,
+        currency,
+        gameUidOrGuildId: gameUidOrGuildId.trim(),
+        baseUrl: paymentSettings.securePay.baseUrl,
+        apiMode: paymentSettings.securePay.apiMode,
+      });
+      if (gateway.ok && gateway.paymentUrl) {
+        window.location.href = gateway.paymentUrl;
+        return;
+      }
+      const errMsg =
+        gateway.error ||
+        'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleOrderSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -769,7 +842,52 @@ export function GamingStorePage() {
                     />
                   </div>
 
-                  {!isFreeTarget && (
+                  {!isFreeTarget && securePayActive && (
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayChannel('securepay');
+                          setSecurePayError('');
+                        }}
+                        className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          payChannel === 'securepay'
+                            ? 'bg-white text-[#111827] shadow-xs'
+                            : 'text-[#4B5563]'
+                        }`}
+                      >
+                        SecurePay BD (Auto)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPayChannel('manual')}
+                        className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          payChannel === 'manual'
+                            ? 'bg-white text-[#111827] shadow-xs'
+                            : 'text-[#4B5563]'
+                        }`}
+                      >
+                        Manual Instant Pay
+                      </button>
+                    </div>
+                  )}
+
+                  {usingSecurePay && paymentSettings.securePay && (
+                    <SecurePayAutoPayPanel
+                      config={paymentSettings.securePay}
+                      amountLabel={`${checkoutAmount} ${
+                        (checkoutTarget.kind === 'GLORY'
+                          ? checkoutTarget.pkg.currency
+                          : checkoutTarget.product.currency) || currencyDefault
+                      }`}
+                      submitting={submitting}
+                      errorMessage={securePayError}
+                      onPayClick={() => void handleSecurePayStart()}
+                      onSwitchToManual={() => setPayChannel('manual')}
+                    />
+                  )}
+
+                  {!isFreeTarget && !usingSecurePay && (
                     <>
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -877,17 +995,19 @@ export function GamingStorePage() {
 
                   <ServerProcessingPatienceNotice />
 
-                  <button
-                    type="submit"
-                    disabled={submitting || (!isFreeTarget && enabledPayments.length === 0)}
-                    className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Submitting...'
-                      : isFreeTarget
-                      ? 'Claim Free Package'
-                      : 'Confirm & Submit Order'}
-                  </button>
+                  {!usingSecurePay && (
+                    <button
+                      type="submit"
+                      disabled={submitting || (!isFreeTarget && enabledPayments.length === 0)}
+                      className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                    >
+                      {submitting
+                        ? 'Submitting...'
+                        : isFreeTarget
+                        ? 'Claim Free Package'
+                        : 'Confirm & Submit Order'}
+                    </button>
+                  )}
                 </form>
               )}
             </motion.div>

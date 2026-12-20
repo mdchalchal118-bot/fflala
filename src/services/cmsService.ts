@@ -4,8 +4,12 @@ import type {
   OrderStatus,
   OrderTracker,
   OrderType,
+  PaymentSettings,
   PaymentSmsProvider,
   PaymentSmsRecord,
+  SecurePayApiMode,
+  SecurePayPublicConfig,
+  SecurePaySecretConfig,
   WebsitePublicSettings,
 } from '../types';
 import {
@@ -21,10 +25,12 @@ import {
   createOrderAtomic,
   deleteContactMessage,
   deletePaymentSmsRecord,
+  fetchSecurePaySecretConfig,
   incrementToolDownload,
   lookupOrderTracker,
   markNotificationRead,
   saveCmsSnapshotToFirestore,
+  saveSecurePayConfigToFirestore,
   submitContactMessage,
   updateContactMessageStatus,
   updateOrderStatusAtomic,
@@ -626,4 +632,184 @@ export async function deleteAdminPaymentSmsRecord(record: PaymentSmsRecord): Pro
   return deletePaymentSmsRecord(record);
 }
 
+export async function fetchAdminSecurePaySecret(): Promise<SecurePaySecretConfig | null> {
+  if (!auth.currentUser) return null;
+  return fetchSecurePaySecretConfig();
+}
+
+export async function saveAdminSecurePayConfig(params: {
+  apiKey: string;
+  baseUrl: string;
+  apiMode: SecurePayApiMode;
+  enabled: boolean;
+  instructions: string;
+  paymentSettings: PaymentSettings;
+}): Promise<SecurePayPublicConfig> {
+  if (!auth.currentUser) {
+    throw new Error(
+      'SecurePay BD সেটিংস সেভ করতে প্রথমে উপরে থাকা "Sign In with Google" বাটনে ক্লিক করে Admin Google অ্যাকাউন্ট দিয়ে লগইন করুন।'
+    );
+  }
+  const result = await saveSecurePayConfigToFirestore(params);
+  emitCmsUpdated();
+  return result;
+}
+
+export interface SecurePayCreateResult {
+  ok: boolean;
+  paymentUrl?: string;
+  invoiceId?: string;
+  fallbackToManual?: boolean;
+  error?: string;
+}
+
+export interface SecurePayVerifyResult {
+  ok: boolean;
+  paid?: boolean;
+  status?: string;
+  transactionId?: string;
+  amount?: number;
+  fallbackToManual?: boolean;
+  error?: string;
+}
+
+export function isSecurePayActive(paymentSettings?: PaymentSettings | null): boolean {
+  return Boolean(
+    paymentSettings?.securePay?.configured && paymentSettings?.securePay?.enabled
+  );
+}
+
+export function isSafeRedirectUrl(url?: string | null): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export async function createSecurePayCheckout(input: {
+  orderCode: string;
+  productName: string;
+  amount: number;
+  currency?: string;
+  customerName?: string;
+  gameUidOrGuildId: string;
+  contactInfo?: string;
+  redirectUrl?: string;
+  cancelUrl?: string;
+  baseUrl?: string;
+  apiMode?: SecurePayApiMode;
+}): Promise<SecurePayCreateResult> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  try {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://fflala.top';
+    const res = await fetch('/api/payments/securepay/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        orderCode: input.orderCode,
+        productName: input.productName,
+        amount: input.amount,
+        currency: input.currency || 'BDT',
+        brandName: 'FF LALA HUB',
+        domain: 'fflala.top',
+        customerName: input.customerName || 'Player',
+        gameUidOrGuildId: input.gameUidOrGuildId,
+        contactInfo: input.contactInfo || '',
+        redirectUrl:
+          input.redirectUrl ||
+          `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=success`,
+        cancelUrl:
+          input.cancelUrl ||
+          `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=cancel`,
+        baseUrl: input.baseUrl || 'https://securepaybd.xyz',
+        apiMode: input.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1',
+      }),
+    });
+
+    if (!isJsonResponse(res)) {
+      return {
+        ok: false,
+        fallbackToManual: true,
+        error:
+          'SecurePay BD পেমেন্ট সার্ভার এখনো সংযুক্ত নয়। অনুগ্রহ করে নিচের ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+      };
+    }
+
+    const data = (await res.json().catch(() => ({}))) as SecurePayCreateResult;
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        fallbackToManual: data.fallbackToManual !== false,
+        error:
+          data.error ||
+          'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+      };
+    }
+
+    if (!data.paymentUrl || !isSafeRedirectUrl(data.paymentUrl)) {
+      return {
+        ok: false,
+        fallbackToManual: true,
+        error:
+          'SecurePay BD থেকে সঠিক পেমেন্ট লিংক পাওয়া যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+      };
+    }
+
+    return data;
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      fallbackToManual: true,
+      error: isTimeout
+        ? 'SecurePay BD সার্ভার সাড়া দিচ্ছে না (টাইমআউট)। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।'
+        : 'নেটওয়ার্ক সমস্যার কারণে SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+    };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+export async function verifySecurePayPayment(input: {
+  invoiceId?: string;
+  orderCode?: string;
+  baseUrl?: string;
+  apiMode?: SecurePayApiMode;
+}): Promise<SecurePayVerifyResult> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch('/api/payments/securepay/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        invoiceId: input.invoiceId || '',
+        orderCode: input.orderCode || '',
+        baseUrl: input.baseUrl || 'https://securepaybd.xyz',
+        apiMode: input.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1',
+      }),
+    });
+    if (!isJsonResponse(res)) {
+      return { ok: false, fallbackToManual: true, error: 'Verification endpoint unavailable.' };
+    }
+    const data = (await res.json().catch(() => ({}))) as SecurePayVerifyResult;
+    if (!res.ok) {
+      return { ok: false, fallbackToManual: data.fallbackToManual, error: data.error };
+    }
+    return data;
+  } catch {
+    return { ok: false, fallbackToManual: true, error: 'Network error during verification.' };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
 

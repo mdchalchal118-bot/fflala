@@ -40,6 +40,9 @@ import type {
   PaymentSmsClaim,
   PaymentSmsProvider,
   PaymentSmsRecord,
+  SecurePayApiMode,
+  SecurePayPublicConfig,
+  SecurePaySecretConfig,
   ServiceCategoryCard,
   Tool,
   TopupProduct,
@@ -61,7 +64,9 @@ import {
   DEFAULT_BANNER_SETTINGS,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_PUBLIC_SETTINGS,
+  DEFAULT_SECUREPAY_PUBLIC,
   normalizePaymentSettings,
+  normalizeSecurePayPublic,
 } from './seedData';
 
 export async function verifyFirebaseLiveConnection(): Promise<{
@@ -1974,4 +1979,97 @@ export async function saveCmsSnapshotToFirestore(
   if (Array.isArray(patch.gloryPackages)) {
     await syncCollectionToFirestore('glory_packages', patch.gloryPackages, mapGloryPackage);
   }
+}
+
+export async function fetchSecurePaySecretConfig(): Promise<SecurePaySecretConfig | null> {
+  const path = 'website_settings/securepay_secret';
+  try {
+    const snap = await getDocLive(doc(db, 'website_settings', 'securepay_secret'));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<SecurePaySecretConfig>;
+    return {
+      id: 'securepay_secret',
+      apiKey: typeof data.apiKey === 'string' ? data.apiKey : '',
+      baseUrl:
+        typeof data.baseUrl === 'string' && data.baseUrl.trim()
+          ? data.baseUrl.trim().replace(/\/+$/, '')
+          : DEFAULT_SECUREPAY_PUBLIC.baseUrl,
+      apiMode: data.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1',
+      enabled: Boolean(data.enabled),
+      updatedAt: data.updatedAt,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+    return null;
+  }
+}
+
+export async function saveSecurePayConfigToFirestore(params: {
+  apiKey: string;
+  baseUrl: string;
+  apiMode: SecurePayApiMode;
+  enabled: boolean;
+  instructions: string;
+  paymentSettings: PaymentSettings;
+}): Promise<SecurePayPublicConfig> {
+  const cleanKey = params.apiKey.trim();
+  const cleanBaseUrl =
+    sanitizeString(params.baseUrl.trim().replace(/\/+$/, ''), 300) ||
+    DEFAULT_SECUREPAY_PUBLIC.baseUrl;
+  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/.*)?$/i.test(cleanBaseUrl)) {
+    throw new Error('SecurePay BD Base URL অবশ্যই https:// দিয়ে শুরু হতে হবে।');
+  }
+  const apiMode: SecurePayApiMode = params.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1';
+  const configured = cleanKey.length > 0;
+  const effectiveEnabled = configured && Boolean(params.enabled);
+  const now = serverTimestamp();
+
+  // Store the raw API key ONLY in the Admin-protected document (never publicly readable)
+  try {
+    await setDoc(doc(db, 'website_settings', 'securepay_secret'), {
+      id: 'securepay_secret',
+      apiKey: cleanKey,
+      baseUrl: cleanBaseUrl,
+      apiMode,
+      enabled: effectiveEnabled,
+      updatedAt: now,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'website_settings/securepay_secret');
+  }
+
+  // Store ONLY non-secret public metadata in website_settings/payments
+  const publicSecurePay = normalizeSecurePayPublic({
+    enabled: effectiveEnabled,
+    configured,
+    baseUrl: cleanBaseUrl,
+    apiMode,
+    brandName: 'FF LALA HUB',
+    domain: 'fflala.top',
+    currency: params.paymentSettings.currency || 'BDT',
+    instructions:
+      sanitizeString(params.instructions.trim(), 500) ||
+      DEFAULT_SECUREPAY_PUBLIC.instructions,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const normalizedPayments = normalizePaymentSettings({
+    ...params.paymentSettings,
+    securePay: publicSecurePay,
+  });
+
+  try {
+    await setDoc(
+      doc(db, 'website_settings', 'payments'),
+      stripUndefined({
+        ...normalizedPayments,
+        id: 'payments',
+        updatedAt: now,
+      })
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'website_settings/payments');
+  }
+
+  return publicSecurePay;
 }

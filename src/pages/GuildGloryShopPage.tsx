@@ -8,10 +8,15 @@ import {
   ServerProcessingPatienceNotice,
 } from '../components/CheckoutNotices';
 import { LiveOrderStatusPanel } from '../components/LiveOrderStatusPanel';
+import { SecurePayAutoPayPanel } from '../components/SecurePayCheckoutOption';
 import { useToast } from '../components/Toast';
 import { resolveCardBanner } from '../config/banners';
 import { useCmsState } from '../hooks/useCmsState';
-import { submitPublicOrder } from '../services/cmsService';
+import {
+  createSecurePayCheckout,
+  isSecurePayActive,
+  submitPublicOrder,
+} from '../services/cmsService';
 import type { GloryPackage, OrderStatus } from '../types';
 import { isPaidServiceItem } from '../utils/unlockedTools';
 
@@ -36,6 +41,10 @@ export function GuildGloryShopPage() {
   const [confirmedCode, setConfirmedCode] = useState<string | null>(null);
   const [confirmedStatus, setConfirmedStatus] = useState<OrderStatus>('Pending');
   const [confirmedProductName, setConfirmedProductName] = useState<string>('');
+  const [payChannel, setPayChannel] = useState<'securepay' | 'manual'>('manual');
+  const [securePayError, setSecurePayError] = useState('');
+
+  const securePayActive = isSecurePayActive(paymentSettings);
 
   const enabledPayments = useMemo(
     () => (paymentSettings.methods || []).filter((m) => m.isEnabled),
@@ -63,6 +72,8 @@ export function GuildGloryShopPage() {
     setConfirmedStatus('Pending');
     setConfirmedProductName('');
     setPaymentMethod(enabledPayments[0]?.name || '');
+    setSecurePayError('');
+    setPayChannel(isSecurePayActive(paymentSettings) ? 'securepay' : 'manual');
   }
 
   function closeModal() {
@@ -75,6 +86,57 @@ export function GuildGloryShopPage() {
       : 0
     : 0;
   const isFreePkg = Boolean(selectedPkg && checkoutAmount <= 0);
+  const usingSecurePay = Boolean(!isFreePkg && securePayActive && payChannel === 'securepay');
+
+  async function handleSecurePayStart() {
+    if (!selectedPkg || !paymentSettings.securePay) return;
+    if (guildId.trim().length < 3) {
+      notify('Invalid Guild ID', 'error', 'Enter a valid Free Fire Guild ID.');
+      return;
+    }
+    const currency = selectedPkg.currency || cms.settings.currency || 'BDT';
+    setSecurePayError('');
+    setSubmitting(true);
+    try {
+      const created = await submitPublicOrder({
+        orderType: 'GUILD_GLORY_BOT',
+        productId: selectedPkg.id,
+        productName: selectedPkg.name,
+        amount: checkoutAmount,
+        currency,
+        gameUidOrGuildId: guildId.trim(),
+        paymentMethod: 'SecurePay BD',
+        paymentReference: 'SP_AUTO_INIT',
+      });
+      const gateway = await createSecurePayCheckout({
+        orderCode: created.orderCode,
+        productName: selectedPkg.name,
+        amount: checkoutAmount,
+        currency,
+        gameUidOrGuildId: guildId.trim(),
+        baseUrl: paymentSettings.securePay.baseUrl,
+        apiMode: paymentSettings.securePay.apiMode,
+      });
+      if (gateway.ok && gateway.paymentUrl) {
+        window.location.href = gateway.paymentUrl;
+        return;
+      }
+      const errMsg =
+        gateway.error ||
+        'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : 'SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
+      setSecurePayError(errMsg);
+      notify('SecurePay BD ত্রুটি', 'error', errMsg);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleOrderSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -370,7 +432,48 @@ export function GuildGloryShopPage() {
                     />
                   </div>
 
-                  {!isFreePkg && (
+                  {!isFreePkg && securePayActive && (
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayChannel('securepay');
+                          setSecurePayError('');
+                        }}
+                        className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          payChannel === 'securepay'
+                            ? 'bg-white text-[#111827] shadow-xs'
+                            : 'text-[#4B5563]'
+                        }`}
+                      >
+                        SecurePay BD (Auto)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPayChannel('manual')}
+                        className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          payChannel === 'manual'
+                            ? 'bg-white text-[#111827] shadow-xs'
+                            : 'text-[#4B5563]'
+                        }`}
+                      >
+                        Manual Instant Pay
+                      </button>
+                    </div>
+                  )}
+
+                  {usingSecurePay && paymentSettings.securePay && (
+                    <SecurePayAutoPayPanel
+                      config={paymentSettings.securePay}
+                      amountLabel={`${checkoutAmount} ${selectedPkg.currency}`}
+                      submitting={submitting}
+                      errorMessage={securePayError}
+                      onPayClick={() => void handleSecurePayStart()}
+                      onSwitchToManual={() => setPayChannel('manual')}
+                    />
+                  )}
+
+                  {!isFreePkg && !usingSecurePay && (
                     <>
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -474,17 +577,19 @@ export function GuildGloryShopPage() {
 
                   <ServerProcessingPatienceNotice />
 
-                  <button
-                    type="submit"
-                    disabled={submitting || (!isFreePkg && enabledPayments.length === 0)}
-                    className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Submitting Order...'
-                      : isFreePkg
-                      ? 'Claim Free Package'
-                      : 'Submit Guild Glory Order'}
-                  </button>
+                  {!usingSecurePay && (
+                    <button
+                      type="submit"
+                      disabled={submitting || (!isFreePkg && enabledPayments.length === 0)}
+                      className="btn-3d btn-3d-green w-full py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                    >
+                      {submitting
+                        ? 'Submitting Order...'
+                        : isFreePkg
+                        ? 'Claim Free Package'
+                        : 'Submit Guild Glory Order'}
+                    </button>
+                  )}
                 </form>
               )}
             </motion.div>

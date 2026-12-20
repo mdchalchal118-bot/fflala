@@ -307,10 +307,34 @@ export interface PaymentMethodConfig {
   isEnabled: boolean;
 }
 
+export type SecurePayApiMode = 'v1' | 'checkout_v2';
+
+export interface SecurePayPublicConfig {
+  enabled: boolean;
+  configured: boolean;
+  baseUrl: string;
+  apiMode: SecurePayApiMode;
+  brandName: string;
+  domain: string;
+  currency: string;
+  instructions: string;
+  updatedAt?: string;
+}
+
+export interface SecurePaySecretConfig {
+  id: 'securepay_secret';
+  apiKey: string;
+  baseUrl: string;
+  apiMode: SecurePayApiMode;
+  enabled: boolean;
+  updatedAt?: unknown;
+}
+
 export interface PaymentSettings {
   id: 'payments';
   currency: string;
   methods: PaymentMethodConfig[];
+  securePay?: SecurePayPublicConfig;
   updatedAt?: unknown;
 }
 
