@@ -34,7 +34,7 @@ export function SecurePaySettingsCard({
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState(publicCfg.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl);
   const [apiMode, setApiMode] = useState<SecurePayApiMode>(
-    publicCfg.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1'
+    publicCfg.apiMode === 'checkout_v2' ? 'checkout_v2' : 'official'
   );
   const [enabled, setEnabled] = useState(Boolean(publicCfg.enabled));
   const [instructions, setInstructions] = useState(
@@ -54,11 +54,11 @@ export function SecurePaySettingsCard({
         if (secret) {
           setApiKey(secret.apiKey || '');
           setBaseUrl(secret.baseUrl || publicCfg.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl);
-          setApiMode(secret.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1');
+          setApiMode(secret.apiMode === 'checkout_v2' ? 'checkout_v2' : 'official');
           setEnabled(Boolean(secret.apiKey && secret.enabled));
         } else {
           setBaseUrl(publicCfg.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl);
-          setApiMode(publicCfg.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1');
+          setApiMode(publicCfg.apiMode === 'checkout_v2' ? 'checkout_v2' : 'official');
           setEnabled(Boolean(publicCfg.configured && publicCfg.enabled));
         }
       })
@@ -288,7 +288,7 @@ export function SecurePaySettingsCard({
             type="url"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://securepaybd.xyz"
+            placeholder="https://pay.securepaybd.xyz"
             className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-mono text-[#111827]"
           />
         </div>
@@ -299,11 +299,11 @@ export function SecurePaySettingsCard({
           <select
             value={apiMode}
             onChange={(e) =>
-              setApiMode(e.target.value === 'checkout_v2' ? 'checkout_v2' : 'v1')
+              setApiMode(e.target.value === 'checkout_v2' ? 'checkout_v2' : 'official')
             }
             className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-semibold text-[#111827]"
           >
-            <option value="v1">Standard v1 (/api/v1/payment/create)</option>
+            <option value="official">Official API (/api/create &amp; /api/verify · API-KEY)</option>
             <option value="checkout_v2">Checkout v2 (/api/checkout-v2)</option>
           </select>
         </div>
@@ -333,7 +333,11 @@ export function SecurePaySettingsCard({
           <code className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[#111827]">
             SECUREPAY_BASE_URL
           </code>{' '}
-          সেট করুন। সার্ভার কী না থাকলে চেকআউট ক্র্যাশ না করে নিজে থেকেই ম্যানুয়াল Instant Pay দেখাবে।
+          (ডিফল্ট{' '}
+          <code className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[#111827]">
+            https://pay.securepaybd.xyz
+          </code>
+          ) সেট করুন। সার্ভার কী না থাকলে চেকআউট ক্র্যাশ না করে পরিষ্কারভাবে ম্যানুয়াল Instant Pay দেখাবে।
         </p>
 
         <button

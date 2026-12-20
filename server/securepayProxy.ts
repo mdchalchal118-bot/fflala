@@ -1,12 +1,16 @@
-export type SecurePayApiMode = 'v1' | 'checkout_v2';
+export type SecurePayApiMode = 'official' | 'v1' | 'checkout_v2';
 
 export interface SecurePayProxyResponse {
   status: number;
   body: Record<string, unknown>;
 }
 
-const DEFAULT_BASE_URL = 'https://securepaybd.xyz';
-const ALLOWED_DEFAULT_HOSTS = new Set(['securepaybd.xyz', 'www.securepaybd.xyz']);
+const DEFAULT_BASE_URL = 'https://pay.securepaybd.xyz';
+const ALLOWED_DEFAULT_HOSTS = new Set([
+  'pay.securepaybd.xyz',
+  'securepaybd.xyz',
+  'www.securepaybd.xyz',
+]);
 
 function isPrivateOrLocalHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
@@ -59,6 +63,7 @@ export function resolveSafeGatewayBaseUrl(requestedBaseUrl?: unknown): string | 
       return null;
     }
 
+    // Normalize legacy root host to official API subdomain when using official mode
     return parsed.origin;
   } catch {
     return null;
@@ -111,21 +116,32 @@ function extractPaymentUrl(data: Record<string, unknown>): string | undefined {
   return candidates.find(isSafeHttpUrl);
 }
 
-function extractInvoiceId(data: Record<string, unknown>): string | undefined {
+function extractTransactionId(data: Record<string, unknown>): string | undefined {
   const nested =
     data.data && typeof data.data === 'object' ? (data.data as Record<string, unknown>) : null;
   const candidates = [
+    data.transaction_id,
+    data.transactionId,
+    data.trx_id,
     data.invoice_id,
     data.invoiceId,
     data.payment_id,
     data.paymentId,
     data.session_id,
+    nested?.transaction_id,
+    nested?.transactionId,
     nested?.invoice_id,
     nested?.invoiceId,
     nested?.payment_id,
   ];
   const found = candidates.find((c) => typeof c === 'string' && c.trim().length > 0);
   return typeof found === 'string' ? found.trim() : undefined;
+}
+
+function normalizeApiMode(rawMode: unknown): SecurePayApiMode {
+  if (rawMode === 'checkout_v2') return 'checkout_v2';
+  if (rawMode === 'v1') return 'v1';
+  return 'official';
 }
 
 export async function handleSecurePayCreate(
@@ -139,12 +155,15 @@ export async function handleSecurePayCreate(
         ok: false,
         fallbackToManual: true,
         error:
-          'সার্ভারে SecurePay BD API Key এখনো কনফিগার করা হয়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay দিয়ে অর্ডার করুন।',
+          'সার্ভার বা Netlify Environment-এ SECUREPAY_API_KEY এখনো সেট করা হয়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
       },
     };
   }
 
-  const baseUrl = resolveSafeGatewayBaseUrl(input.baseUrl);
+  const envBase = (process.env.SECUREPAY_BASE_URL || DEFAULT_BASE_URL).trim();
+  const baseUrl = resolveSafeGatewayBaseUrl(
+    process.env.SECUREPAY_BASE_URL ? envBase : input.baseUrl
+  );
   if (!baseUrl) {
     return {
       status: 400,
@@ -152,20 +171,32 @@ export async function handleSecurePayCreate(
         ok: false,
         fallbackToManual: true,
         error:
-          'SecurePay BD Gateway URL অনুমোদিত নয় বা সঠিক নয়। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+          'SecurePay BD Base URL সঠিক নয়। অনুগ্রহ করে https://pay.securepaybd.xyz ব্যবহার করুন অথবা ম্যানুয়াল Instant Pay দিয়ে অর্ডার করুন।',
       },
     };
   }
 
   const orderCode = String(input.orderCode || '').trim().slice(0, 64);
   const productName = String(input.productName || 'FF LALA HUB Order').trim().slice(0, 120);
-  const customerName = String(input.customerName || 'Player').trim().slice(0, 100);
+  const customerName = String(input.customerName || input.cus_name || 'Player')
+    .trim()
+    .slice(0, 100);
   const gameUidOrGuildId = String(input.gameUidOrGuildId || '').trim().slice(0, 64);
   const contactInfo = String(input.contactInfo || '').trim().slice(0, 160);
+  const cusEmailRaw = String(input.cus_email || input.customerEmail || '').trim();
+  const cusEmail = cusEmailRaw.includes('@')
+    ? cusEmailRaw.slice(0, 160)
+    : contactInfo.includes('@')
+    ? contactInfo
+    : 'orders@fflala.top';
+  const cusPhone = String(
+    input.cus_phone || input.customerPhone || (!contactInfo.includes('@') ? contactInfo : '') || ''
+  )
+    .trim()
+    .slice(0, 40);
   const currency = String(input.currency || 'BDT').trim().toUpperCase().slice(0, 10) || 'BDT';
   const amount = Number(input.amount);
-  const apiMode: SecurePayApiMode =
-    input.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1';
+  const apiMode = normalizeApiMode(input.apiMode);
 
   if (!orderCode || !Number.isFinite(amount) || amount <= 0) {
     return {
@@ -178,64 +209,79 @@ export async function handleSecurePayCreate(
     };
   }
 
-  const defaultReturn = `https://fflala.top/track-order?code=${encodeURIComponent(orderCode)}&sp_status=success`;
+  const defaultSuccess = `https://fflala.top/track-order?code=${encodeURIComponent(orderCode)}&sp_status=success`;
   const defaultCancel = `https://fflala.top/track-order?code=${encodeURIComponent(orderCode)}&sp_status=cancel`;
-  const redirectUrl = resolveSafeCallbackUrl(input.redirectUrl, defaultReturn);
-  const cancelUrl = resolveSafeCallbackUrl(input.cancelUrl, defaultCancel);
+  const successUrl = resolveSafeCallbackUrl(
+    input.success_url || input.redirectUrl,
+    defaultSuccess
+  );
+  const cancelUrl = resolveSafeCallbackUrl(input.cancel_url || input.cancelUrl, defaultCancel);
+  const webhookUrlRaw = input.webhook_url || process.env.SECUREPAY_WEBHOOK_URL;
+  const webhookUrl =
+    typeof webhookUrlRaw === 'string' && webhookUrlRaw.trim() && isSafeHttpUrl(webhookUrlRaw)
+      ? resolveSafeCallbackUrl(webhookUrlRaw, '')
+      : '';
 
-  const endpoint =
-    apiMode === 'checkout_v2'
-      ? `${baseUrl}/api/checkout-v2`
-      : `${baseUrl}/api/v1/payment/create`;
+  const metadata = {
+    order_code: orderCode,
+    product_name: productName,
+    uid_or_guild: gameUidOrGuildId,
+    brand: 'FF LALA HUB',
+    domain: 'fflala.top',
+  };
 
+  let endpoint = `${baseUrl}/api/create`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
+  let payload: Record<string, unknown>;
 
-  if (apiMode === 'checkout_v2') {
+  if (apiMode === 'official') {
+    endpoint = `${baseUrl}/api/create`;
+    headers['API-KEY'] = apiKey;
+    payload = {
+      amount,
+      currency,
+      cus_name: customerName,
+      cus_email: cusEmail,
+      ...(cusPhone ? { cus_phone: cusPhone } : {}),
+      metadata,
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+      ...(webhookUrl ? { webhook_url: webhookUrl } : {}),
+    };
+  } else if (apiMode === 'checkout_v2') {
+    endpoint = `${baseUrl}/api/checkout-v2`;
     headers['RT-UDDOKTAPAY-API-KEY'] = apiKey;
+    payload = {
+      full_name: customerName,
+      email: cusEmail,
+      amount: String(amount),
+      metadata: { ...metadata, currency },
+      redirect_url: successUrl,
+      cancel_url: cancelUrl,
+      return_type: 'GET',
+    };
   } else {
+    endpoint = `${baseUrl}/api/v1/payment/create`;
     headers.Authorization = `Bearer ${apiKey}`;
     headers['x-api-key'] = apiKey;
+    payload = {
+      api_key: apiKey,
+      amount,
+      currency,
+      order_id: orderCode,
+      customer_name: customerName,
+      customer_email: cusEmail,
+      description: `${productName} (UID/Guild: ${gameUidOrGuildId || 'N/A'})`,
+      site_name: 'FF LALA HUB',
+      domain: 'fflala.top',
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+      metadata,
+    };
   }
-
-  const payload =
-    apiMode === 'checkout_v2'
-      ? {
-          full_name: customerName,
-          email: contactInfo.includes('@') ? contactInfo : 'orders@fflala.top',
-          amount: String(amount),
-          metadata: {
-            order_code: orderCode,
-            product_name: productName,
-            uid_or_guild: gameUidOrGuildId,
-            brand: 'FF LALA HUB',
-            domain: 'fflala.top',
-            currency,
-          },
-          redirect_url: redirectUrl,
-          cancel_url: cancelUrl,
-          return_type: 'GET',
-        }
-      : {
-          api_key: apiKey,
-          amount,
-          currency,
-          order_id: orderCode,
-          customer_name: customerName,
-          customer_email: contactInfo.includes('@') ? contactInfo : 'orders@fflala.top',
-          description: `${productName} (UID/Guild: ${gameUidOrGuildId || 'N/A'})`,
-          site_name: 'FF LALA HUB',
-          domain: 'fflala.top',
-          success_url: redirectUrl,
-          cancel_url: cancelUrl,
-          metadata: {
-            order_code: orderCode,
-            product_name: productName,
-            uid_or_guild: gameUidOrGuildId,
-          },
-        };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
@@ -257,22 +303,33 @@ export async function handleSecurePayCreate(
           ok: false,
           fallbackToManual: true,
           error:
-            'SecurePay BD থেকে সঠিক রেসপন্স পাওয়া যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+            'SecurePay BD থেকে সঠিক JSON রেসপন্স পাওয়া যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
         },
       };
     }
 
     const paymentUrl = extractPaymentUrl(parsed);
-    if (!res.ok || !paymentUrl) {
+    const officialSuccess =
+      apiMode !== 'official' ||
+      parsed.status === 1 ||
+      parsed.status === '1' ||
+      parsed.status === true;
+
+    if (!res.ok || !officialSuccess || !paymentUrl) {
+      const apiMsg =
+        typeof parsed.message === 'string' && parsed.message.trim()
+          ? parsed.message.trim()
+          : typeof parsed.error === 'string' && parsed.error.trim()
+          ? parsed.error.trim()
+          : '';
       return {
         status: res.ok ? 502 : res.status,
         body: {
           ok: false,
           fallbackToManual: true,
           error:
-            typeof parsed.message === 'string' && parsed.message.trim()
-              ? parsed.message.trim()
-              : 'SecurePay BD পেমেন্ট সেশন তৈরি করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+            apiMsg ||
+            'SecurePay BD পেমেন্ট সেশন তৈরি করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
         },
       };
     }
@@ -281,8 +338,11 @@ export async function handleSecurePayCreate(
       status: 200,
       body: {
         ok: true,
+        status: 1,
         paymentUrl,
-        invoiceId: extractInvoiceId(parsed),
+        payment_url: paymentUrl,
+        transactionId: extractTransactionId(parsed),
+        invoiceId: extractTransactionId(parsed),
       },
     };
   } catch (err) {
@@ -317,7 +377,10 @@ export async function handleSecurePayVerify(
     };
   }
 
-  const baseUrl = resolveSafeGatewayBaseUrl(input.baseUrl);
+  const envBase = (process.env.SECUREPAY_BASE_URL || DEFAULT_BASE_URL).trim();
+  const baseUrl = resolveSafeGatewayBaseUrl(
+    process.env.SECUREPAY_BASE_URL ? envBase : input.baseUrl
+  );
   if (!baseUrl) {
     return {
       status: 400,
@@ -329,38 +392,42 @@ export async function handleSecurePayVerify(
     };
   }
 
-  const invoiceId = String(input.invoiceId || '').trim().slice(0, 120);
+  const transactionId = String(
+    input.transaction_id || input.transactionId || input.invoiceId || ''
+  )
+    .trim()
+    .slice(0, 120);
   const orderCode = String(input.orderCode || '').trim().slice(0, 64);
-  const apiMode: SecurePayApiMode =
-    input.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1';
+  const apiMode = normalizeApiMode(input.apiMode);
 
-  if (!invoiceId && !orderCode) {
+  if (!transactionId) {
     return {
       status: 400,
-      body: { ok: false, error: 'Missing invoiceId or orderCode.' },
+      body: { ok: false, error: 'Missing transaction_id.' },
     };
   }
 
-  const endpoint =
-    apiMode === 'checkout_v2'
-      ? `${baseUrl}/api/verify-payment`
-      : `${baseUrl}/api/v1/payment/verify`;
-
+  let endpoint = `${baseUrl}/api/verify`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  if (apiMode === 'checkout_v2') {
+  let payload: Record<string, unknown>;
+
+  if (apiMode === 'official') {
+    endpoint = `${baseUrl}/api/verify`;
+    headers['API-KEY'] = apiKey;
+    payload = { transaction_id: transactionId };
+  } else if (apiMode === 'checkout_v2') {
+    endpoint = `${baseUrl}/api/verify-payment`;
     headers['RT-UDDOKTAPAY-API-KEY'] = apiKey;
+    payload = { invoice_id: transactionId };
   } else {
+    endpoint = `${baseUrl}/api/v1/payment/verify`;
     headers.Authorization = `Bearer ${apiKey}`;
     headers['x-api-key'] = apiKey;
+    payload = { invoice_id: transactionId, order_id: orderCode };
   }
-
-  const payload =
-    apiMode === 'checkout_v2'
-      ? { invoice_id: invoiceId || orderCode }
-      : { invoice_id: invoiceId, order_id: orderCode };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
@@ -377,9 +444,10 @@ export async function handleSecurePayVerify(
         status: res.status,
         body: {
           ok: false,
+          fallbackToManual: true,
           error:
-            typeof parsed.message === 'string'
-              ? parsed.message
+            typeof parsed.message === 'string' && parsed.message.trim()
+              ? parsed.message.trim()
               : 'SecurePay BD verification failed.',
         },
       };
@@ -389,11 +457,18 @@ export async function handleSecurePayVerify(
       parsed.data && typeof parsed.data === 'object'
         ? (parsed.data as Record<string, unknown>)
         : null;
-    const statusRaw = String(parsed.status || nested?.status || '').toUpperCase();
+    const statusRaw = String(parsed.status || nested?.status || '').trim().toUpperCase();
     const paid =
-      statusRaw === 'COMPLETED' || statusRaw === 'PAID' || statusRaw === 'SUCCESS';
-    const trxId = String(
-      parsed.transaction_id || nested?.transaction_id || parsed.trx_id || ''
+      apiMode === 'official'
+        ? statusRaw === 'COMPLETED'
+        : statusRaw === 'COMPLETED' || statusRaw === 'PAID' || statusRaw === 'SUCCESS';
+    const verifiedTrxId = String(
+      parsed.transaction_id ||
+        parsed.transactionId ||
+        nested?.transaction_id ||
+        nested?.transactionId ||
+        parsed.trx_id ||
+        transactionId
     ).trim();
     const amount = Number(parsed.amount ?? nested?.amount ?? 0);
 
@@ -402,8 +477,9 @@ export async function handleSecurePayVerify(
       body: {
         ok: true,
         paid,
-        status: statusRaw || 'UNKNOWN',
-        transactionId: trxId || undefined,
+        status: statusRaw || 'PENDING',
+        transactionId: verifiedTrxId || undefined,
+        transaction_id: verifiedTrxId || undefined,
         amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
       },
     };

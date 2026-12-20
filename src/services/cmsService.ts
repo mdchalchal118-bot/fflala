@@ -657,7 +657,10 @@ export async function saveAdminSecurePayConfig(params: {
 
 export interface SecurePayCreateResult {
   ok: boolean;
+  status?: number;
   paymentUrl?: string;
+  payment_url?: string;
+  transactionId?: string;
   invoiceId?: string;
   fallbackToManual?: boolean;
   error?: string;
@@ -668,6 +671,7 @@ export interface SecurePayVerifyResult {
   paid?: boolean;
   status?: string;
   transactionId?: string;
+  transaction_id?: string;
   amount?: number;
   fallbackToManual?: boolean;
   error?: string;
@@ -697,8 +701,11 @@ export async function createSecurePayCheckout(input: {
   customerName?: string;
   gameUidOrGuildId: string;
   contactInfo?: string;
+  cusEmail?: string;
+  cusPhone?: string;
   redirectUrl?: string;
   cancelUrl?: string;
+  webhookUrl?: string;
   baseUrl?: string;
   apiMode?: SecurePayApiMode;
 }): Promise<SecurePayCreateResult> {
@@ -709,6 +716,13 @@ export async function createSecurePayCheckout(input: {
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
         : 'https://fflala.top';
+    const successUrl =
+      input.redirectUrl ||
+      `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=success`;
+    const cancelUrl =
+      input.cancelUrl ||
+      `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=cancel`;
+
     const res = await fetch('/api/payments/securepay/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -721,16 +735,18 @@ export async function createSecurePayCheckout(input: {
         brandName: 'FF LALA HUB',
         domain: 'fflala.top',
         customerName: input.customerName || 'Player',
+        cus_name: input.customerName || 'Player',
+        cus_email: input.cusEmail || (input.contactInfo?.includes('@') ? input.contactInfo : 'orders@fflala.top'),
+        cus_phone: input.cusPhone || '',
         gameUidOrGuildId: input.gameUidOrGuildId,
         contactInfo: input.contactInfo || '',
-        redirectUrl:
-          input.redirectUrl ||
-          `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=success`,
-        cancelUrl:
-          input.cancelUrl ||
-          `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=cancel`,
-        baseUrl: input.baseUrl || 'https://securepaybd.xyz',
-        apiMode: input.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1',
+        success_url: successUrl,
+        redirectUrl: successUrl,
+        cancel_url: cancelUrl,
+        cancelUrl,
+        ...(input.webhookUrl ? { webhook_url: input.webhookUrl } : {}),
+        baseUrl: input.baseUrl || 'https://pay.securepaybd.xyz',
+        apiMode: input.apiMode === 'checkout_v2' ? 'checkout_v2' : input.apiMode === 'v1' ? 'v1' : 'official',
       }),
     });
 
@@ -744,6 +760,7 @@ export async function createSecurePayCheckout(input: {
     }
 
     const data = (await res.json().catch(() => ({}))) as SecurePayCreateResult;
+    const redirectTarget = data.paymentUrl || data.payment_url;
     if (!res.ok || !data.ok) {
       return {
         ok: false,
@@ -754,7 +771,7 @@ export async function createSecurePayCheckout(input: {
       };
     }
 
-    if (!data.paymentUrl || !isSafeRedirectUrl(data.paymentUrl)) {
+    if (!redirectTarget || !isSafeRedirectUrl(redirectTarget)) {
       return {
         ok: false,
         fallbackToManual: true,
@@ -763,7 +780,11 @@ export async function createSecurePayCheckout(input: {
       };
     }
 
-    return data;
+    return {
+      ...data,
+      paymentUrl: redirectTarget,
+      payment_url: redirectTarget,
+    };
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === 'AbortError';
     return {
@@ -779,6 +800,7 @@ export async function createSecurePayCheckout(input: {
 }
 
 export async function verifySecurePayPayment(input: {
+  transactionId?: string;
   invoiceId?: string;
   orderCode?: string;
   baseUrl?: string;
@@ -787,15 +809,18 @@ export async function verifySecurePayPayment(input: {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 12000);
   try {
+    const trx = (input.transactionId || input.invoiceId || '').trim();
     const res = await fetch('/api/payments/securepay/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
-        invoiceId: input.invoiceId || '',
+        transaction_id: trx,
+        transactionId: trx,
+        invoiceId: trx,
         orderCode: input.orderCode || '',
-        baseUrl: input.baseUrl || 'https://securepaybd.xyz',
-        apiMode: input.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1',
+        baseUrl: input.baseUrl || 'https://pay.securepaybd.xyz',
+        apiMode: input.apiMode === 'checkout_v2' ? 'checkout_v2' : input.apiMode === 'v1' ? 'v1' : 'official',
       }),
     });
     if (!isJsonResponse(res)) {

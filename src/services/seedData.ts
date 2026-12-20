@@ -104,8 +104,8 @@ export const DEFAULT_PUBLIC_SETTINGS: WebsitePublicSettings = {
 export const DEFAULT_SECUREPAY_PUBLIC: SecurePayPublicConfig = {
   enabled: false,
   configured: false,
-  baseUrl: 'https://securepaybd.xyz',
-  apiMode: 'v1',
+  baseUrl: 'https://pay.securepaybd.xyz',
+  apiMode: 'official',
   brandName: 'FF LALA HUB',
   domain: 'fflala.top',
   currency: 'BDT',
@@ -116,12 +116,19 @@ export function normalizeSecurePayPublic(
   raw?: Partial<SecurePayPublicConfig> | null
 ): SecurePayPublicConfig {
   if (!raw) return { ...DEFAULT_SECUREPAY_PUBLIC };
-  const apiMode = raw.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1';
+  const apiMode =
+    raw.apiMode === 'checkout_v2'
+      ? 'checkout_v2'
+      : raw.apiMode === 'v1'
+      ? 'official'
+      : 'official';
   const configured = Boolean(raw.configured);
   const enabled = configured && Boolean(raw.enabled);
-  const baseUrl = String(raw.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl)
-    .trim()
-    .replace(/\/+$/, '') || DEFAULT_SECUREPAY_PUBLIC.baseUrl;
+  const rawBase = String(raw.baseUrl || '').trim().replace(/\/+$/, '');
+  const baseUrl =
+    !rawBase || rawBase === 'https://securepaybd.xyz'
+      ? DEFAULT_SECUREPAY_PUBLIC.baseUrl
+      : rawBase;
   return {
     enabled,
     configured,

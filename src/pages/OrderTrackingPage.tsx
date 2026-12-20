@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { CheckCircle2, Clock, Search, XCircle } from 'lucide-react';
-import { trackPublicOrder } from '../services/cmsService';
+import { useCmsState } from '../hooks/useCmsState';
+import { trackPublicOrder, verifySecurePayPayment } from '../services/cmsService';
 import { subscribeOrderTracker } from '../services/firestoreService';
 import type { OrderStatus, OrderTracker } from '../types';
 import { formatTimestamp } from '../utils/validation';
@@ -17,15 +18,25 @@ const STATUS_STYLE: Record<OrderStatus, string> = {
 };
 
 export function OrderTrackingPage() {
+  const { cms } = useCmsState();
   const [searchParams] = useSearchParams();
   const initialCode = searchParams.get('code') || '';
   const spStatus = (searchParams.get('sp_status') || '').toLowerCase();
+  const returnedTrxId =
+    searchParams.get('transactionId') ||
+    searchParams.get('transaction_id') ||
+    searchParams.get('trx_id') ||
+    '';
 
   const [orderCode, setOrderCode] = useState(initialCode);
   const [result, setResult] = useState<OrderTracker | null>(null);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [verifyState, setVerifyState] = useState<
+    'idle' | 'checking' | 'completed' | 'pending'
+  >('idle');
+  const [verifiedTrxId, setVerifiedTrxId] = useState('');
 
   async function runLookup(codeToFind: string) {
     const clean = codeToFind.trim().toUpperCase();
@@ -49,6 +60,42 @@ export function OrderTrackingPage() {
       void runLookup(initialCode);
     }
   }, [initialCode]);
+
+  useEffect(() => {
+    if (!returnedTrxId || spStatus !== 'success') return;
+    let active = true;
+    setVerifyState('checking');
+    verifySecurePayPayment({
+      transactionId: returnedTrxId,
+      orderCode: initialCode || undefined,
+      baseUrl: cms.paymentSettings?.securePay?.baseUrl,
+      apiMode: cms.paymentSettings?.securePay?.apiMode,
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res.ok && res.paid && String(res.status || '').toUpperCase() === 'COMPLETED') {
+          setVerifyState('completed');
+          setVerifiedTrxId(res.transaction_id || res.transactionId || returnedTrxId);
+        } else if (res.ok) {
+          setVerifyState('pending');
+        } else {
+          // Quietly keep live order tracking without alarming popups
+          setVerifyState('idle');
+        }
+      })
+      .catch(() => {
+        if (active) setVerifyState('idle');
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    returnedTrxId,
+    spStatus,
+    initialCode,
+    cms.paymentSettings?.securePay?.baseUrl,
+    cms.paymentSettings?.securePay?.apiMode,
+  ]);
 
   const activeOrderCode = result?.orderCode;
   useEffect(() => {
@@ -110,7 +157,28 @@ export function OrderTrackingPage() {
         </button>
       </form>
 
-      {spStatus === 'success' && (
+      {spStatus === 'success' && verifyState === 'checking' && (
+        <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs sm:text-sm text-blue-900">
+          SecurePay BD পেমেন্ট যাচাই করা হচ্ছে... অনুগ্রহ করে কয়েক মুহূর্ত অপেক্ষা করুন।
+        </div>
+      )}
+
+      {spStatus === 'success' && verifyState === 'completed' && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 space-y-1">
+          <p className="font-bold">SecurePay BD পেমেন্ট ভেরিফায়েড (COMPLETED)!</p>
+          {verifiedTrxId && (
+            <p className="font-mono text-xs">Transaction ID: {verifiedTrxId}</p>
+          )}
+        </div>
+      )}
+
+      {spStatus === 'success' && verifyState === 'pending' && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900">
+          আপনার SecurePay BD পেমেন্ট এখনো যাচাই প্রক্রিয়াধীন রয়েছে। নিচে লাইভ অর্ডার স্ট্যাটাস আপডেট হবে।
+        </div>
+      )}
+
+      {spStatus === 'success' && verifyState === 'idle' && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900">
           SecurePay BD থেকে ফিরে আসার জন্য ধন্যবাদ! নিচে আপনার অর্ডারের লাইভ স্ট্যাটাস দেখা যাচ্ছে। পেমেন্ট কনফার্ম হতে সাধারণত কিছু মুহূর্ত সময় লাগে।
         </div>

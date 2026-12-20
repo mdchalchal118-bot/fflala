@@ -125,14 +125,12 @@ export function GuildGloryShopPage() {
         gateway.error ||
         'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
       setSecurePayError(errMsg);
-      notify('SecurePay BD ত্রুটি', 'error', errMsg);
     } catch (err) {
       const errMsg =
         err instanceof Error
           ? err.message
           : 'SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।';
       setSecurePayError(errMsg);
-      notify('SecurePay BD ত্রুটি', 'error', errMsg);
     } finally {
       setSubmitting(false);
     }

@@ -307,7 +307,7 @@ export interface PaymentMethodConfig {
   isEnabled: boolean;
 }
 
-export type SecurePayApiMode = 'v1' | 'checkout_v2';
+export type SecurePayApiMode = 'official' | 'v1' | 'checkout_v2';
 
 export interface SecurePayPublicConfig {
   enabled: boolean;

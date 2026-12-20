@@ -1991,10 +1991,17 @@ export async function fetchSecurePaySecretConfig(): Promise<SecurePaySecretConfi
       id: 'securepay_secret',
       apiKey: typeof data.apiKey === 'string' ? data.apiKey : '',
       baseUrl:
-        typeof data.baseUrl === 'string' && data.baseUrl.trim()
+        typeof data.baseUrl === 'string' &&
+        data.baseUrl.trim() &&
+        data.baseUrl.trim().replace(/\/+$/, '') !== 'https://securepaybd.xyz'
           ? data.baseUrl.trim().replace(/\/+$/, '')
           : DEFAULT_SECUREPAY_PUBLIC.baseUrl,
-      apiMode: data.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1',
+      apiMode:
+        data.apiMode === 'checkout_v2'
+          ? 'checkout_v2'
+          : data.apiMode === 'v1'
+          ? 'official'
+          : 'official',
       enabled: Boolean(data.enabled),
       updatedAt: data.updatedAt,
     };
@@ -2019,7 +2026,12 @@ export async function saveSecurePayConfigToFirestore(params: {
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/.*)?$/i.test(cleanBaseUrl)) {
     throw new Error('SecurePay BD Base URL অবশ্যই https:// দিয়ে শুরু হতে হবে।');
   }
-  const apiMode: SecurePayApiMode = params.apiMode === 'checkout_v2' ? 'checkout_v2' : 'v1';
+  const apiMode: SecurePayApiMode =
+    params.apiMode === 'checkout_v2'
+      ? 'checkout_v2'
+      : params.apiMode === 'v1'
+      ? 'v1'
+      : 'official';
   const configured = cleanKey.length > 0;
   const effectiveEnabled = configured && Boolean(params.enabled);
   const now = serverTimestamp();
