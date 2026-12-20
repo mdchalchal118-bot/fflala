@@ -1,0 +1,342 @@
+{
+  "auth": {
+    "passwordHash": "9395868d728ce390b918102d036cc49a:b303f1e49c827dad37a2b721b736176d261b617d89a0f612c915ae86f79f58ee90de839923fae59ab9c3b7980ee6c3932f851429141424b635ea88622530201e",
+    "sessionSecret": "26a3c72e09e47ad8665390313b70324f46f54067f5836f5a840be3547e0add88",
+    "tokenVersion": 1
+  },
+  "settings": {
+    "id": "public",
+    "siteName": "FF LALA HUB",
+    "pageTitle": "FF LALA HUB",
+    "siteLogoUrl": "",
+    "siteLogoStoragePath": "",
+    "faviconUrl": "",
+    "primaryAccentColor": "#12B83B",
+    "currency": "BDT",
+    "appVersion": 2,
+    "bannerSettings": {
+      "mobileHeightPx": 210,
+      "desktopHeightPx": 340,
+      "widthMode": "boxed",
+      "maxWidthPx": 1280,
+      "objectFit": "smart",
+      "borderRadiusPx": 20,
+      "bannerSettingsVersion": 2
+    },
+    "tagline": "",
+    "heroTitle": "",
+    "heroSubtitle": "",
+    "heroCtaPrimary": "",
+    "heroCtaSecondary": "",
+    "heroImageUrl": "",
+    "aboutHeadline": "",
+    "aboutBio": "",
+    "aboutProfileImage": "",
+    "aboutSkills": [],
+    "aboutProjects": [],
+    "contactEmail": "",
+    "phoneNumber": "",
+    "whatsappUrl": "",
+    "telegramUrl": "",
+    "facebookUrl": "",
+    "githubUrl": "",
+    "discordUrl": "",
+    "youtubeUrl": "",
+    "footerNote": "",
+    "sliderAutoPlayMs": 4000,
+    "bottomNavItems": [
+      {
+        "id": "home",
+        "label": "Home",
+        "to": "/",
+        "enabled": true
+      },
+      {
+        "id": "services",
+        "label": "Services",
+        "to": "/gaming-store",
+        "matchPrefix": "/gaming-store",
+        "enabled": true
+      },
+      {
+        "id": "track",
+        "label": "Track",
+        "to": "/track-order",
+        "matchPrefix": "/track-order",
+        "enabled": true
+      },
+      {
+        "id": "contact",
+        "label": "Contact",
+        "to": "/contact",
+        "matchPrefix": "/contact",
+        "enabled": true
+      }
+    ],
+    "announcementBar": {
+      "enabled": false,
+      "text": ""
+    },
+    "maintenanceMode": {
+      "enabled": false,
+      "message": ""
+    },
+    "backgroundMusic": {
+      "enabled": false,
+      "audioUrl": "",
+      "fileName": "",
+      "volume": 45
+    },
+    "catalogInitialized": true,
+    "updatedAt": "2026-12-20T07:18:58.636Z"
+  },
+  "paymentSettings": {
+    "id": "payments",
+    "currency": "BDT",
+    "methods": [
+      {
+        "id": "bkash",
+        "name": "bKash",
+        "accountNumber": "01700-000000",
+        "accountType": "Personal (Send Money)",
+        "instructions": "bKash-এ Send Money করে Transaction ID (TrxID) নিচের ঘরে দিয়ে সাবমিট করুন।",
+        "isEnabled": true
+      },
+      {
+        "id": "nagad",
+        "name": "Nagad",
+        "accountNumber": "01800-000000",
+        "accountType": "Personal (Send Money)",
+        "instructions": "Nagad-এ Send Money করে Transaction ID (TrxID) নিচের ঘরে দিয়ে সাবমিট করুন।",
+        "isEnabled": false
+      },
+      {
+        "id": "rocket",
+        "name": "Rocket",
+        "accountNumber": "01900-000000",
+        "accountType": "Personal (Send Money)",
+        "instructions": "Rocket-এ Send Money করে Transaction ID (TrxID) নিচের ঘরে দিয়ে সাবমিট করুন।",
+        "isEnabled": false
+      }
+    ],
+    "securePay": {
+      "enabled": false,
+      "configured": false,
+      "baseUrl": "https://pay.securepaybd.xyz",
+      "apiMode": "official",
+      "brandName": "FF LALA HUB",
+      "domain": "fflala.top",
+      "currency": "BDT",
+      "instructions": "SecurePay BD অটো পেমেন্টের মাধ্যমে দ্রুত পেমেন্ট সম্পন্ন করুন।"
+    },
+    "updatedAt": "2026-12-20T07:18:58.636Z"
+  },
+  "banners": [],
+  "categories": [],
+  "tools": [],
+  "files": [],
+  "serviceCategories": [],
+  "topupProducts": [],
+  "gloryPackages": [],
+  "orders": [
+    {
+      "id": "ord-1797755596864-39d778",
+      "orderCode": "LD-DN536RRC",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productId": "ff-115-diamonds",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "customerName": "Player",
+      "gameUidOrGuildId": "12729393980",
+      "guildDetails": "",
+      "contactInfo": "UID: 12729393980",
+      "paymentMethod": "SecurePay BD",
+      "paymentReference": "SP_AUTO_INIT",
+      "paymentVerified": false,
+      "customerNotes": "",
+      "internalNotes": "",
+      "status": "Pending",
+      "createdAt": "2026-12-20T08:33:16.864Z",
+      "updatedAt": "2026-12-20T08:33:16.864Z"
+    },
+    {
+      "id": "ord-1797755594646-8d68c2",
+      "orderCode": "LD-ZTZKQCR3",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productId": "ff-115-diamonds",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "customerName": "Player",
+      "gameUidOrGuildId": "12729393980",
+      "guildDetails": "",
+      "contactInfo": "UID: 12729393980",
+      "paymentMethod": "SecurePay BD",
+      "paymentReference": "SP_AUTO_INIT",
+      "paymentVerified": false,
+      "customerNotes": "",
+      "internalNotes": "",
+      "status": "Pending",
+      "createdAt": "2026-12-20T08:33:14.645Z",
+      "updatedAt": "2026-12-20T08:33:14.645Z"
+    },
+    {
+      "id": "ord-1797751770311-e91aab",
+      "orderCode": "LD-76LR3WUJ",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productId": "ff-115-diamonds",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "customerName": "Player",
+      "gameUidOrGuildId": "1956218180",
+      "guildDetails": "",
+      "contactInfo": "UID: 1956218180",
+      "paymentMethod": "SecurePay BD",
+      "paymentReference": "SP_AUTO_INIT",
+      "paymentVerified": false,
+      "customerNotes": "",
+      "internalNotes": "",
+      "status": "Pending",
+      "createdAt": "2026-12-20T07:29:30.311Z",
+      "updatedAt": "2026-12-20T07:29:30.311Z"
+    },
+    {
+      "id": "ord-1797751642489-55f5ba",
+      "orderCode": "LD-XPCKWUES",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productId": "ff-115-diamonds",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "customerName": "Player",
+      "gameUidOrGuildId": "1956218180",
+      "guildDetails": "",
+      "contactInfo": "UID: 1956218180",
+      "paymentMethod": "SecurePay BD",
+      "paymentReference": "SP_AUTO_INIT",
+      "paymentVerified": false,
+      "customerNotes": "",
+      "internalNotes": "",
+      "status": "Pending",
+      "createdAt": "2026-12-20T07:27:22.489Z",
+      "updatedAt": "2026-12-20T07:27:22.489Z"
+    }
+  ],
+  "orderTrackers": {
+    "LD-XPCKWUES": {
+      "orderCode": "LD-XPCKWUES",
+      "orderId": "ord-1797751642489-55f5ba",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "status": "Pending",
+      "publicNote": "Order received. Pending verification.",
+      "createdAt": "2026-12-20T07:27:22.489Z",
+      "updatedAt": "2026-12-20T07:27:22.489Z"
+    },
+    "LD-76LR3WUJ": {
+      "orderCode": "LD-76LR3WUJ",
+      "orderId": "ord-1797751770311-e91aab",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "status": "Pending",
+      "publicNote": "Order received. Pending verification.",
+      "createdAt": "2026-12-20T07:29:30.311Z",
+      "updatedAt": "2026-12-20T07:29:30.311Z"
+    },
+    "LD-ZTZKQCR3": {
+      "orderCode": "LD-ZTZKQCR3",
+      "orderId": "ord-1797755594646-8d68c2",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "status": "Pending",
+      "publicNote": "Order received. Pending verification.",
+      "createdAt": "2026-12-20T08:33:14.645Z",
+      "updatedAt": "2026-12-20T08:33:14.645Z"
+    },
+    "LD-DN536RRC": {
+      "orderCode": "LD-DN536RRC",
+      "orderId": "ord-1797755596864-39d778",
+      "orderType": "FREE_FIRE_TOPUP",
+      "productName": "115 Diamonds Top-Up",
+      "amount": 95,
+      "currency": "BDT",
+      "status": "Pending",
+      "publicNote": "Order received. Pending verification.",
+      "createdAt": "2026-12-20T08:33:16.864Z",
+      "updatedAt": "2026-12-20T08:33:16.864Z"
+    }
+  },
+  "messages": [],
+  "notifications": [
+    {
+      "id": "notif-1797755596864-0f5d",
+      "title": "New Top-Up Order",
+      "message": "LD-DN536RRC · 115 Diamonds Top-Up (95 BDT)",
+      "type": "order",
+      "isRead": false,
+      "relatedId": "ord-1797755596864-39d778",
+      "createdAt": "2026-12-20T08:33:16.864Z"
+    },
+    {
+      "id": "notif-1797755594646-9feb",
+      "title": "New Top-Up Order",
+      "message": "LD-ZTZKQCR3 · 115 Diamonds Top-Up (95 BDT)",
+      "type": "order",
+      "isRead": false,
+      "relatedId": "ord-1797755594646-8d68c2",
+      "createdAt": "2026-12-20T08:33:14.645Z"
+    },
+    {
+      "id": "notif-1797751770311-ec5a",
+      "title": "New Top-Up Order",
+      "message": "LD-76LR3WUJ · 115 Diamonds Top-Up (95 BDT)",
+      "type": "order",
+      "isRead": false,
+      "relatedId": "ord-1797751770311-e91aab",
+      "createdAt": "2026-12-20T07:29:30.311Z"
+    },
+    {
+      "id": "notif-1797751642490-b0a7",
+      "title": "New Top-Up Order",
+      "message": "LD-XPCKWUES · 115 Diamonds Top-Up (95 BDT)",
+      "type": "order",
+      "isRead": false,
+      "relatedId": "ord-1797751642489-55f5ba",
+      "createdAt": "2026-12-20T07:27:22.489Z"
+    }
+  ],
+  "activityLog": [
+    {
+      "id": "act-1797755596864-e00ca4",
+      "action": "New order received",
+      "target": "LD-DN536RRC (115 Diamonds Top-Up)",
+      "timestamp": "2026-12-20T08:33:16.864Z"
+    },
+    {
+      "id": "act-1797755594646-667550",
+      "action": "New order received",
+      "target": "LD-ZTZKQCR3 (115 Diamonds Top-Up)",
+      "timestamp": "2026-12-20T08:33:14.646Z"
+    },
+    {
+      "id": "act-1797751770312-2143ee",
+      "action": "New order received",
+      "target": "LD-76LR3WUJ (115 Diamonds Top-Up)",
+      "timestamp": "2026-12-20T07:29:30.312Z"
+    },
+    {
+      "id": "act-1797751642490-4d10a3",
+      "action": "New order received",
+      "target": "LD-XPCKWUES (115 Diamonds Top-Up)",
+      "timestamp": "2026-12-20T07:27:22.490Z"
+    }
+  ]
+}

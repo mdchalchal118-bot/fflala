@@ -116,17 +116,14 @@ export function normalizeSecurePayPublic(
   raw?: Partial<SecurePayPublicConfig> | null
 ): SecurePayPublicConfig {
   if (!raw) return { ...DEFAULT_SECUREPAY_PUBLIC };
-  const apiMode =
-    raw.apiMode === 'checkout_v2'
-      ? 'checkout_v2'
-      : raw.apiMode === 'v1'
-      ? 'official'
-      : 'official';
+  const apiMode = 'official' as const;
   const configured = Boolean(raw.configured);
   const enabled = configured && Boolean(raw.enabled);
   const rawBase = String(raw.baseUrl || '').trim().replace(/\/+$/, '');
   const baseUrl =
-    !rawBase || rawBase === 'https://securepaybd.xyz'
+    !rawBase ||
+    rawBase === 'https://securepaybd.xyz' ||
+    rawBase === 'https://www.securepaybd.xyz'
       ? DEFAULT_SECUREPAY_PUBLIC.baseUrl
       : rawBase;
   return {

@@ -35,9 +35,7 @@ export function SecurePaySettingsCard({
 
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState(publicCfg.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl);
-  const [apiMode, setApiMode] = useState<SecurePayApiMode>(
-    publicCfg.apiMode === 'checkout_v2' ? 'checkout_v2' : 'official'
-  );
+  const apiMode: SecurePayApiMode = 'official';
   const [enabled, setEnabled] = useState(Boolean(publicCfg.enabled));
   const [instructions, setInstructions] = useState(
     publicCfg.instructions || DEFAULT_SECUREPAY_PUBLIC.instructions
@@ -61,11 +59,9 @@ export function SecurePaySettingsCard({
         if (secret) {
           setApiKey(secret.apiKey || '');
           setBaseUrl(secret.baseUrl || publicCfg.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl);
-          setApiMode(secret.apiMode === 'checkout_v2' ? 'checkout_v2' : 'official');
           setEnabled(Boolean(secret.apiKey && secret.enabled));
         } else {
           setBaseUrl(publicCfg.baseUrl || DEFAULT_SECUREPAY_PUBLIC.baseUrl);
-          setApiMode(publicCfg.apiMode === 'checkout_v2' ? 'checkout_v2' : 'official');
           setEnabled(Boolean(publicCfg.configured && publicCfg.enabled));
         }
       })
@@ -311,18 +307,11 @@ export function SecurePaySettingsCard({
         </div>
         <div>
           <label className="block text-[11px] font-semibold text-[#6B7280] mb-1">
-            API Endpoint Style
+            Official Endpoints (API-KEY Header)
           </label>
-          <select
-            value={apiMode}
-            onChange={(e) =>
-              setApiMode(e.target.value === 'checkout_v2' ? 'checkout_v2' : 'official')
-            }
-            className="w-full px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-semibold text-[#111827]"
-          >
-            <option value="official">Official API (/api/create &amp; /api/verify · API-KEY)</option>
-            <option value="checkout_v2">Checkout v2 (/api/checkout-v2)</option>
-          </select>
+          <div className="w-full px-3 min-h-[40px] rounded-xl bg-emerald-50/60 border border-emerald-200 flex items-center text-[11px] font-mono text-[#0E8A2B] truncate">
+            POST /api/create &amp; POST /api/verify
+          </div>
         </div>
       </div>
 

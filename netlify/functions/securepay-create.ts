@@ -69,7 +69,11 @@ function resolveSafeBaseUrl(requested?: unknown): string | null {
     } catch {
       // ignore invalid env URL
     }
-    return allowed.has(parsed.hostname.toLowerCase()) ? parsed.origin : null;
+    if (!allowed.has(parsed.hostname.toLowerCase())) return null;
+    if (parsed.hostname.toLowerCase() === 'securepaybd.xyz' || parsed.hostname.toLowerCase() === 'www.securepaybd.xyz') {
+      return DEFAULT_BASE_URL;
+    }
+    return parsed.origin;
   } catch {
     return null;
   }
@@ -234,23 +238,25 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
       signal: controller.signal,
     });
 
-    const rawText = await res.text();
-    let parsed: Record<string, unknown> = {};
-    try {
-      parsed = JSON.parse(rawText) as Record<string, unknown>;
-    } catch {
-      const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 140);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || contentType.includes('text/html') || !contentType.includes('application/json')) {
       return {
-        statusCode: 502,
+        statusCode: res.status === 404 ? 404 : 502,
         headers: JSON_HEADERS,
         body: JSON.stringify({
           ok: false,
           upstreamStatus: res.status,
+          failedUrl: endpoint,
           fallbackToManual: true,
-          error: `SecurePay BD API সঠিক JSON পাঠায়নি (HTTP ${res.status})${snippet ? `: ${snippet}` : ''}।`,
+          error:
+            res.status === 404
+              ? `SecurePay BD API এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${endpoint}। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`
+              : `SecurePay BD থেকে JSON-এর বদলে HTML/অন্য রেসপন্স এসেছে (HTTP ${res.status} · ${contentType || 'unknown'} · URL: ${endpoint})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
         }),
       };
     }
+
+    const parsed = (await res.json()) as Record<string, unknown>;
 
     const nested =
       parsed.data && typeof parsed.data === 'object'

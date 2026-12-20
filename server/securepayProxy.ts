@@ -1,4 +1,4 @@
-export type SecurePayApiMode = 'official' | 'v1' | 'checkout_v2';
+export type SecurePayApiMode = 'official';
 
 export interface SecurePayProxyResponse {
   status: number;
@@ -40,14 +40,17 @@ function isPrivateOrLocalHost(hostname: string): boolean {
 export function resolveSafeGatewayBaseUrl(requestedBaseUrl?: unknown): string | null {
   const envBase = (process.env.SECUREPAY_BASE_URL || DEFAULT_BASE_URL).trim();
   const candidateRaw =
-    typeof requestedBaseUrl === 'string' && requestedBaseUrl.trim()
+    process.env.SECUREPAY_BASE_URL && envBase
+      ? envBase
+      : typeof requestedBaseUrl === 'string' && requestedBaseUrl.trim()
       ? requestedBaseUrl.trim()
-      : envBase;
+      : DEFAULT_BASE_URL;
 
   try {
     const parsed = new URL(candidateRaw);
-    if (parsed.protocol !== 'https:') return null;
-    if (isPrivateOrLocalHost(parsed.hostname)) return null;
+    if (parsed.protocol !== 'https:' || isPrivateOrLocalHost(parsed.hostname)) {
+      return null;
+    }
 
     const allowedHosts = new Set(ALLOWED_DEFAULT_HOSTS);
     try {
@@ -63,7 +66,11 @@ export function resolveSafeGatewayBaseUrl(requestedBaseUrl?: unknown): string | 
       return null;
     }
 
-    // Normalize legacy root host to official API subdomain when using official mode
+    // Upgrade legacy bare root domain to official API subdomain
+    if (parsed.hostname.toLowerCase() === 'securepaybd.xyz' || parsed.hostname.toLowerCase() === 'www.securepaybd.xyz') {
+      return DEFAULT_BASE_URL;
+    }
+
     return parsed.origin;
   } catch {
     return null;
@@ -106,12 +113,10 @@ function extractPaymentUrl(data: Record<string, unknown>): string | undefined {
     data.paymentUrl,
     data.checkout_url,
     data.redirect_url,
-    data.url,
     nested?.payment_url,
     nested?.paymentUrl,
     nested?.checkout_url,
     nested?.redirect_url,
-    nested?.url,
   ];
   return candidates.find(isSafeHttpUrl);
 }
@@ -125,23 +130,11 @@ function extractTransactionId(data: Record<string, unknown>): string | undefined
     data.trx_id,
     data.invoice_id,
     data.invoiceId,
-    data.payment_id,
-    data.paymentId,
-    data.session_id,
     nested?.transaction_id,
     nested?.transactionId,
-    nested?.invoice_id,
-    nested?.invoiceId,
-    nested?.payment_id,
   ];
   const found = candidates.find((c) => typeof c === 'string' && c.trim().length > 0);
   return typeof found === 'string' ? found.trim() : undefined;
-}
-
-function normalizeApiMode(rawMode: unknown): SecurePayApiMode {
-  if (rawMode === 'checkout_v2') return 'checkout_v2';
-  if (rawMode === 'v1') return 'v1';
-  return 'official';
 }
 
 export async function handleSecurePayCreate(
@@ -155,15 +148,12 @@ export async function handleSecurePayCreate(
         ok: false,
         fallbackToManual: true,
         error:
-          'সার্ভার বা Netlify Environment-এ SECUREPAY_API_KEY এখনো সেট করা হয়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+          'সার্ভার বা Netlify Environment-এ SECUREPAY_API_KEY সেট করা নেই (HTTP 503)। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
       },
     };
   }
 
-  const envBase = (process.env.SECUREPAY_BASE_URL || DEFAULT_BASE_URL).trim();
-  const baseUrl = resolveSafeGatewayBaseUrl(
-    process.env.SECUREPAY_BASE_URL ? envBase : input.baseUrl
-  );
+  const baseUrl = resolveSafeGatewayBaseUrl(input.baseUrl);
   if (!baseUrl) {
     return {
       status: 400,
@@ -171,7 +161,7 @@ export async function handleSecurePayCreate(
         ok: false,
         fallbackToManual: true,
         error:
-          'SecurePay BD Base URL সঠিক নয়। অনুগ্রহ করে https://pay.securepaybd.xyz ব্যবহার করুন অথবা ম্যানুয়াল Instant Pay দিয়ে অর্ডার করুন।',
+          'SecurePay BD Base URL সঠিক নয়। অফিসিয়াল URL https://pay.securepaybd.xyz ব্যবহার করুন।',
       },
     };
   }
@@ -196,7 +186,6 @@ export async function handleSecurePayCreate(
     .slice(0, 40);
   const currency = String(input.currency || 'BDT').trim().toUpperCase().slice(0, 10) || 'BDT';
   const amount = Number(input.amount);
-  const apiMode = normalizeApiMode(input.apiMode);
 
   if (!orderCode || !Number.isFinite(amount) || amount <= 0) {
     return {
@@ -222,98 +211,60 @@ export async function handleSecurePayCreate(
       ? resolveSafeCallbackUrl(webhookUrlRaw, '')
       : '';
 
-  const metadata = {
-    order_code: orderCode,
-    product_name: productName,
-    uid_or_guild: gameUidOrGuildId,
-    brand: 'FF LALA HUB',
-    domain: 'fflala.top',
-  };
-
-  let endpoint = `${baseUrl}/api/create`;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  };
-  let payload: Record<string, unknown>;
-
-  if (apiMode === 'official') {
-    endpoint = `${baseUrl}/api/create`;
-    headers['API-KEY'] = apiKey;
-    payload = {
-      amount,
-      currency,
-      cus_name: customerName,
-      cus_email: cusEmail,
-      ...(cusPhone ? { cus_phone: cusPhone } : {}),
-      metadata,
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      ...(webhookUrl ? { webhook_url: webhookUrl } : {}),
-    };
-  } else if (apiMode === 'checkout_v2') {
-    endpoint = `${baseUrl}/api/checkout-v2`;
-    headers['RT-UDDOKTAPAY-API-KEY'] = apiKey;
-    payload = {
-      full_name: customerName,
-      email: cusEmail,
-      amount: String(amount),
-      metadata: { ...metadata, currency },
-      redirect_url: successUrl,
-      cancel_url: cancelUrl,
-      return_type: 'GET',
-    };
-  } else {
-    endpoint = `${baseUrl}/api/v1/payment/create`;
-    headers.Authorization = `Bearer ${apiKey}`;
-    headers['x-api-key'] = apiKey;
-    payload = {
-      api_key: apiKey,
-      amount,
-      currency,
-      order_id: orderCode,
-      customer_name: customerName,
-      customer_email: cusEmail,
-      description: `${productName} (UID/Guild: ${gameUidOrGuildId || 'N/A'})`,
-      site_name: 'FF LALA HUB',
+  const endpoint = `${baseUrl}/api/create`;
+  const payload: Record<string, unknown> = {
+    amount,
+    currency,
+    cus_name: customerName,
+    cus_email: cusEmail,
+    ...(cusPhone ? { cus_phone: cusPhone } : {}),
+    metadata: {
+      order_code: orderCode,
+      product_name: productName,
+      uid_or_guild: gameUidOrGuildId,
+      brand: 'FF LALA HUB',
       domain: 'fflala.top',
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      metadata,
-    };
-  }
+    },
+    success_url: successUrl,
+    cancel_url: cancelUrl,
+    ...(webhookUrl ? { webhook_url: webhookUrl } : {}),
+  };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'API-KEY': apiKey,
+      },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    const rawText = await res.text();
-    let parsed: Record<string, unknown> = {};
-    try {
-      parsed = JSON.parse(rawText) as Record<string, unknown>;
-    } catch {
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || contentType.includes('text/html') || !contentType.includes('application/json')) {
       return {
-        status: 502,
+        status: res.status === 404 ? 404 : 502,
         body: {
           ok: false,
+          upstreamStatus: res.status,
+          failedUrl: endpoint,
           fallbackToManual: true,
           error:
-            'SecurePay BD থেকে সঠিক JSON রেসপন্স পাওয়া যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+            res.status === 404
+              ? `SecurePay BD API এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${endpoint}। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`
+              : `SecurePay BD থেকে JSON-এর বদলে HTML/অন্য রেসপন্স এসেছে (HTTP ${res.status} · ${contentType || 'unknown'} · URL: ${endpoint})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
         },
       };
     }
 
+    const parsed = (await res.json()) as Record<string, unknown>;
     const paymentUrl = extractPaymentUrl(parsed);
     const officialSuccess =
-      apiMode !== 'official' ||
-      parsed.status === 1 ||
-      parsed.status === '1' ||
-      parsed.status === true;
+      parsed.status === 1 || parsed.status === '1' || parsed.status === true;
 
     if (!res.ok || !officialSuccess || !paymentUrl) {
       const apiMsg =
@@ -326,14 +277,17 @@ export async function handleSecurePayCreate(
         status: res.ok ? 502 : res.status,
         body: {
           ok: false,
+          upstreamStatus: res.status,
+          failedUrl: endpoint,
           fallbackToManual: true,
-          error:
-            apiMsg ||
-            'SecurePay BD পেমেন্ট সেশন তৈরি করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+          error: apiMsg
+            ? `SecurePay BD (${endpoint} · HTTP ${res.status}): ${apiMsg}`
+            : `SecurePay BD পেমেন্ট তৈরি হয়নি (${endpoint} · HTTP ${res.status}, status: ${String(parsed.status ?? 'unknown')})।`,
         },
       };
     }
 
+    const transactionId = extractTransactionId(parsed);
     return {
       status: 200,
       body: {
@@ -341,20 +295,22 @@ export async function handleSecurePayCreate(
         status: 1,
         paymentUrl,
         payment_url: paymentUrl,
-        transactionId: extractTransactionId(parsed),
-        invoiceId: extractTransactionId(parsed),
+        transactionId,
+        invoiceId: transactionId,
       },
     };
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       status: 504,
       body: {
         ok: false,
+        failedUrl: endpoint,
         fallbackToManual: true,
         error: isAbort
-          ? 'SecurePay BD গেটওয়ে টাইমআউট হয়েছে। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।'
-          : 'SecurePay BD গেটওয়েতে সংযোগ করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+          ? `SecurePay BD গেটওয়ে টাইমআউট হয়েছে (${endpoint})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`
+          : `SecurePay BD গেটওয়েতে সংযোগ করা যায়নি (${endpoint} · ${msg})।`,
       },
     };
   } finally {
@@ -377,17 +333,14 @@ export async function handleSecurePayVerify(
     };
   }
 
-  const envBase = (process.env.SECUREPAY_BASE_URL || DEFAULT_BASE_URL).trim();
-  const baseUrl = resolveSafeGatewayBaseUrl(
-    process.env.SECUREPAY_BASE_URL ? envBase : input.baseUrl
-  );
+  const baseUrl = resolveSafeGatewayBaseUrl(input.baseUrl);
   if (!baseUrl) {
     return {
       status: 400,
       body: {
         ok: false,
         fallbackToManual: true,
-        error: 'Invalid SecurePay BD gateway URL.',
+        error: 'Invalid SecurePay BD Base URL. Use https://pay.securepaybd.xyz.',
       },
     };
   }
@@ -397,8 +350,6 @@ export async function handleSecurePayVerify(
   )
     .trim()
     .slice(0, 120);
-  const orderCode = String(input.orderCode || '').trim().slice(0, 64);
-  const apiMode = normalizeApiMode(input.apiMode);
 
   if (!transactionId) {
     return {
@@ -407,48 +358,50 @@ export async function handleSecurePayVerify(
     };
   }
 
-  let endpoint = `${baseUrl}/api/verify`;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  };
-  let payload: Record<string, unknown>;
-
-  if (apiMode === 'official') {
-    endpoint = `${baseUrl}/api/verify`;
-    headers['API-KEY'] = apiKey;
-    payload = { transaction_id: transactionId };
-  } else if (apiMode === 'checkout_v2') {
-    endpoint = `${baseUrl}/api/verify-payment`;
-    headers['RT-UDDOKTAPAY-API-KEY'] = apiKey;
-    payload = { invoice_id: transactionId };
-  } else {
-    endpoint = `${baseUrl}/api/v1/payment/verify`;
-    headers.Authorization = `Bearer ${apiKey}`;
-    headers['x-api-key'] = apiKey;
-    payload = { invoice_id: transactionId, order_id: orderCode };
-  }
-
+  const endpoint = `${baseUrl}/api/verify`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'API-KEY': apiKey,
+      },
+      body: JSON.stringify({ transaction_id: transactionId }),
       signal: controller.signal,
     });
-    const parsed = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || contentType.includes('text/html') || !contentType.includes('application/json')) {
+      return {
+        status: res.status === 404 ? 404 : 502,
+        body: {
+          ok: false,
+          upstreamStatus: res.status,
+          failedUrl: endpoint,
+          fallbackToManual: true,
+          error:
+            res.status === 404
+              ? `SecurePay BD ভেরিফাই এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${endpoint}`
+              : `SecurePay BD ভেরিফাই থেকে JSON-এর বদলে HTML এসেছে (HTTP ${res.status} · ${endpoint})`,
+        },
+      };
+    }
+
+    const parsed = (await res.json()) as Record<string, unknown>;
     if (!res.ok) {
       return {
         status: res.status,
         body: {
           ok: false,
+          failedUrl: endpoint,
           fallbackToManual: true,
           error:
             typeof parsed.message === 'string' && parsed.message.trim()
-              ? parsed.message.trim()
-              : 'SecurePay BD verification failed.',
+              ? `SecurePay BD (${endpoint} · HTTP ${res.status}): ${parsed.message.trim()}`
+              : `SecurePay BD verification failed (HTTP ${res.status}).`,
         },
       };
     }
@@ -458,16 +411,12 @@ export async function handleSecurePayVerify(
         ? (parsed.data as Record<string, unknown>)
         : null;
     const statusRaw = String(parsed.status || nested?.status || '').trim().toUpperCase();
-    const paid =
-      apiMode === 'official'
-        ? statusRaw === 'COMPLETED'
-        : statusRaw === 'COMPLETED' || statusRaw === 'PAID' || statusRaw === 'SUCCESS';
+    const paid = statusRaw === 'COMPLETED';
     const verifiedTrxId = String(
       parsed.transaction_id ||
         parsed.transactionId ||
         nested?.transaction_id ||
         nested?.transactionId ||
-        parsed.trx_id ||
         transactionId
     ).trim();
     const amount = Number(parsed.amount ?? nested?.amount ?? 0);
@@ -483,10 +432,18 @@ export async function handleSecurePayVerify(
         amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
       },
     };
-  } catch {
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       status: 504,
-      body: { ok: false, fallbackToManual: true, error: 'SecurePay BD verify timeout.' },
+      body: {
+        ok: false,
+        failedUrl: endpoint,
+        fallbackToManual: true,
+        error: isAbort
+          ? `SecurePay BD verify timeout (${endpoint}).`
+          : `SecurePay BD verify network error (${endpoint}).`,
+      },
     };
   } finally {
     clearTimeout(timer);

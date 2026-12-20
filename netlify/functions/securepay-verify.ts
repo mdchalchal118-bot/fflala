@@ -69,7 +69,11 @@ function resolveSafeBaseUrl(requested?: unknown): string | null {
     } catch {
       // ignore invalid env URL
     }
-    return allowed.has(parsed.hostname.toLowerCase()) ? parsed.origin : null;
+    if (!allowed.has(parsed.hostname.toLowerCase())) return null;
+    if (parsed.hostname.toLowerCase() === 'securepaybd.xyz' || parsed.hostname.toLowerCase() === 'www.securepaybd.xyz') {
+      return DEFAULT_BASE_URL;
+    }
+    return parsed.origin;
   } catch {
     return null;
   }
@@ -142,10 +146,11 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
     };
   }
 
+  const endpoint = `${baseUrl}/api/verify`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const res = await fetch(`${baseUrl}/api/verify`, {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -156,7 +161,25 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
       signal: controller.signal,
     });
 
-    const parsed = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || contentType.includes('text/html') || !contentType.includes('application/json')) {
+      return {
+        statusCode: res.status === 404 ? 404 : 502,
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          ok: false,
+          upstreamStatus: res.status,
+          failedUrl: endpoint,
+          fallbackToManual: true,
+          error:
+            res.status === 404
+              ? `SecurePay BD ভেরিফাই এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${endpoint}`
+              : `SecurePay BD ভেরিফাই থেকে JSON-এর বদলে HTML এসেছে (HTTP ${res.status} · ${endpoint})`,
+        }),
+      };
+    }
+
+    const parsed = (await res.json()) as Record<string, unknown>;
     if (!res.ok) {
       return {
         statusCode: res.status,
