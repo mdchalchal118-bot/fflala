@@ -15,6 +15,8 @@ const ALLOWED_DEFAULT_HOSTS = new Set([
   'securepaybd.xyz',
   'www.securepaybd.xyz',
 ]);
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const JSON_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -70,13 +72,87 @@ function resolveSafeBaseUrl(requested?: unknown): string | null {
       // ignore invalid env URL
     }
     if (!allowed.has(parsed.hostname.toLowerCase())) return null;
-    if (parsed.hostname.toLowerCase() === 'securepaybd.xyz' || parsed.hostname.toLowerCase() === 'www.securepaybd.xyz') {
+    if (
+      parsed.hostname.toLowerCase() === 'securepaybd.xyz' ||
+      parsed.hostname.toLowerCase() === 'www.securepaybd.xyz'
+    ) {
       return DEFAULT_BASE_URL;
     }
     return parsed.origin;
   } catch {
     return null;
   }
+}
+
+function buildSecurePayHeaders(apiKey: string): Record<string, string> {
+  return {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+    'User-Agent': BROWSER_USER_AGENT,
+    Origin: 'https://fflala.top',
+    Referer: 'https://fflala.top/',
+    'Cache-Control': 'no-cache',
+    'API-KEY': apiKey,
+  };
+}
+
+function extractHtmlTitle(html: string): string {
+  const match = /<title[^>]*>([^<]{1,120})<\/title>/i.exec(html);
+  if (!match) return '';
+  return match[1].replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+function describeNonJsonUpstreamError(
+  endpoint: string,
+  res: Response,
+  rawBody: string
+): { error: string; blocker?: string; cfRay?: string } {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const cfRay = (res.headers.get('cf-ray') || '').trim();
+  const lowerBody = rawBody.toLowerCase();
+  const htmlTitle = extractHtmlTitle(rawBody);
+
+  let blocker = '';
+  if (
+    lowerBody.includes('just a moment') ||
+    lowerBody.includes('cf-browser-verification') ||
+    lowerBody.includes('attention required') ||
+    lowerBody.includes('cloudflare') ||
+    cfRay
+  ) {
+    blocker = 'Cloudflare / WAF Security Block';
+  } else if (lowerBody.includes('imunify360')) {
+    blocker = 'Imunify360 WAF Block';
+  } else if (lowerBody.includes('mod_security') || lowerBody.includes('modsecurity')) {
+    blocker = 'ModSecurity WAF Block';
+  } else if (lowerBody.includes('access denied') || lowerBody.includes('forbidden')) {
+    blocker = 'Server Access Denied / Forbidden';
+  }
+
+  if (res.status === 403) {
+    const reason = blocker || htmlTitle || 'Access blocked by gateway firewall/WAF';
+    const rayNote = cfRay ? ` · Ray: ${cfRay}` : '';
+    return {
+      blocker: reason,
+      cfRay: cfRay || undefined,
+      error: `SecurePay BD পেমেন্ট যাচাই ব্লক হয়েছে (HTTP 403 · ${reason}${rayNote} · URL: ${endpoint})।`,
+    };
+  }
+
+  if (res.status === 404) {
+    return {
+      blocker: 'Endpoint Not Found',
+      error: `SecurePay BD ভেরিফাই এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${endpoint}`,
+    };
+  }
+
+  const label = htmlTitle || contentType || 'non-JSON response';
+  return {
+    blocker: blocker || label,
+    cfRay: cfRay || undefined,
+    error: `SecurePay BD ভেরিফাই থেকে JSON-এর বদলে অন্য রেসপন্স এসেছে (HTTP ${res.status} · ${label} · URL: ${endpoint})`,
+  };
 }
 
 export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseLike> {
@@ -152,29 +228,30 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'API-KEY': apiKey,
-      },
+      headers: buildSecurePayHeaders(apiKey),
       body: JSON.stringify({ transaction_id: transactionId }),
       signal: controller.signal,
     });
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    if (res.status === 404 || contentType.includes('text/html') || !contentType.includes('application/json')) {
+    if (
+      res.status === 404 ||
+      contentType.includes('text/html') ||
+      !contentType.includes('application/json')
+    ) {
+      const rawBody = await res.text().catch(() => '');
+      const diag = describeNonJsonUpstreamError(endpoint, res, rawBody);
       return {
-        statusCode: res.status === 404 ? 404 : 502,
+        statusCode: res.status === 403 ? 403 : res.status === 404 ? 404 : 502,
         headers: JSON_HEADERS,
         body: JSON.stringify({
           ok: false,
           upstreamStatus: res.status,
           failedUrl: endpoint,
+          blocker: diag.blocker,
+          cfRay: diag.cfRay,
           fallbackToManual: true,
-          error:
-            res.status === 404
-              ? `SecurePay BD ভেরিফাই এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${endpoint}`
-              : `SecurePay BD ভেরিফাই থেকে JSON-এর বদলে HTML এসেছে (HTTP ${res.status} · ${endpoint})`,
+          error: diag.error,
         }),
       };
     }
@@ -187,6 +264,7 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
         body: JSON.stringify({
           ok: false,
           upstreamStatus: res.status,
+          failedUrl: endpoint,
           fallbackToManual: true,
           error:
             typeof parsed.message === 'string' && parsed.message.trim()
@@ -230,6 +308,7 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
       headers: JSON_HEADERS,
       body: JSON.stringify({
         ok: false,
+        failedUrl: endpoint,
         fallbackToManual: true,
         error: isAbort ? 'SecurePay BD verify timeout.' : 'SecurePay BD verify network error.',
       }),

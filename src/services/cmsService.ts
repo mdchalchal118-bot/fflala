@@ -731,7 +731,10 @@ export async function createSecurePayCheckout(input: {
 
     const res = await fetch(reqPath, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
       signal: controller.signal,
       body: JSON.stringify({
         orderCode: input.orderCode,
@@ -761,6 +764,13 @@ export async function createSecurePayCheckout(input: {
 
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (res.status === 404 || ct.includes('text/html') || !isJsonResponse(res)) {
+      if (res.status === 403) {
+        return {
+          ok: false,
+          fallbackToManual: true,
+          error: `SecurePay BD অনুরোধটি ব্লক হয়েছে (HTTP 403 · ${ct || 'text/html'} · URL: ${fullReqUrl})। অনুগ্রহ করে নিচের ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
+        };
+      }
       if (res.status === 404) {
         return {
           ok: false,
@@ -782,15 +792,22 @@ export async function createSecurePayCheckout(input: {
       };
     }
 
-    const data = (await res.json()) as SecurePayCreateResult & { failedUrl?: string };
+    const data = (await res.json()) as SecurePayCreateResult & {
+      failedUrl?: string;
+      upstreamStatus?: number;
+      blocker?: string;
+      cfRay?: string;
+    };
     const redirectTarget = data.paymentUrl || data.payment_url;
     if (!res.ok || !data.ok) {
+      const fallbackError =
+        res.status === 403 || data.upstreamStatus === 403
+          ? `SecurePay BD অনুরোধটি ব্লক হয়েছে (HTTP 403${data.blocker ? ` · ${data.blocker}` : ''}${data.cfRay ? ` · Ray: ${data.cfRay}` : ''})। অনুগ্রহ করে নিচের ম্যানুয়াল Instant Pay ব্যবহার করুন।`
+          : `SecurePay BD পেমেন্ট শুরু করা যায়নি (${data.failedUrl || fullReqUrl} · HTTP ${data.upstreamStatus || res.status})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`;
       return {
         ok: false,
         fallbackToManual: data.fallbackToManual !== false,
-        error:
-          data.error ||
-          `SecurePay BD পেমেন্ট শুরু করা যায়নি (${data.failedUrl || fullReqUrl} · HTTP ${res.status})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
+        error: data.error || fallbackError,
       };
     }
 
