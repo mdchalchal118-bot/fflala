@@ -5,21 +5,48 @@
 [build.environment]
   NODE_VERSION = "22"
 
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/api/payments/securepay/create"
+  to = "/.netlify/functions/securepay-create"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/payments/securepay/verify"
+  to = "/.netlify/functions/securepay-verify"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/payments/securepay/health"
+  to = "/.netlify/functions/securepay-health"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/payments/securepay/*"
+  to = "/.netlify/functions/securepay/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/uploads/*"
   to = "/404.html"
   status = 404
 
 [[redirects]]
-  from = "/api/payments/securepay/*"
-  to = "/.netlify/functions/securepay"
-  status = 200
-  force = true
-
-[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
+
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"
 
 [[headers]]
   for = "/"

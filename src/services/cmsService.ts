@@ -751,11 +751,21 @@ export async function createSecurePayCheckout(input: {
     });
 
     if (!isJsonResponse(res)) {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const rawText = await res.text().catch(() => '');
+      const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (ct.includes('text/html') && res.status === 200) {
+        return {
+          ok: false,
+          fallbackToManual: true,
+          error:
+            'Netlify Function রাউট এখনো লাইভ নয় (HTTP 200 · text/html — index.html ফিরে এসেছে)। GitHub-এ নতুন কোড পুশ ও Netlify রিডিপ্লয় নিশ্চিত করুন অথবা নিচের ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+        };
+      }
       return {
         ok: false,
         fallbackToManual: true,
-        error:
-          'SecurePay BD পেমেন্ট সার্ভার এখনো সংযুক্ত নয়। অনুগ্রহ করে নিচের ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+        error: `SecurePay BD সার্ভার থেকে সঠিক JSON রেসপন্স আসেনি (HTTP ${res.status}${ct ? ` · ${ct}` : ''})${snippet && !ct.includes('text/html') ? `: ${snippet}` : ''}। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
       };
     }
 
@@ -767,7 +777,7 @@ export async function createSecurePayCheckout(input: {
         fallbackToManual: data.fallbackToManual !== false,
         error:
           data.error ||
-          'SecurePay BD পেমেন্ট শুরু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+          `SecurePay BD পেমেন্ট শুরু করা যায়নি (HTTP ${res.status})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
       };
     }
 
@@ -775,8 +785,7 @@ export async function createSecurePayCheckout(input: {
       return {
         ok: false,
         fallbackToManual: true,
-        error:
-          'SecurePay BD থেকে সঠিক পেমেন্ট লিংক পাওয়া যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+        error: `SecurePay BD থেকে সঠিক payment_url পাওয়া যায়নি (HTTP ${res.status})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
       };
     }
 
@@ -787,15 +796,67 @@ export async function createSecurePayCheckout(input: {
     };
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === 'AbortError';
+    const detail = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
       fallbackToManual: true,
       error: isTimeout
-        ? 'SecurePay BD সার্ভার সাড়া দিচ্ছে না (টাইমআউট)। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।'
-        : 'নেটওয়ার্ক সমস্যার কারণে SecurePay BD চালু করা যায়নি। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।',
+        ? 'SecurePay BD সার্ভার সাড়া দিচ্ছে না (টাইমআউট 15s)। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।'
+        : `নেটওয়ার্ক/CORS সমস্যার কারণে SecurePay BD চালু করা যায়নি (${detail})। অনুগ্রহ করে ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
     };
   } finally {
     window.clearTimeout(timeout);
+  }
+}
+
+export async function checkSecurePayServerHealth(): Promise<{
+  reachable: boolean;
+  configured: boolean;
+  runtime?: string;
+  baseUrl?: string;
+  detail: string;
+}> {
+  try {
+    const res = await fetch('/api/payments/securepay/health', {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!isJsonResponse(res)) {
+      const ct = res.headers.get('content-type') || 'unknown';
+      return {
+        reachable: false,
+        configured: false,
+        detail: `রাউটটি JSON দিচ্ছে না (HTTP ${res.status} · ${ct})। Netlify রিডিপ্লয় করুন।`,
+      };
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      configured?: boolean;
+      runtime?: string;
+      baseUrl?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return {
+        reachable: false,
+        configured: false,
+        detail: `সার্ভার হেলথ চেক ব্যর্থ (HTTP ${res.status})।`,
+      };
+    }
+    return {
+      reachable: true,
+      configured: Boolean(data.configured),
+      runtime: data.runtime,
+      baseUrl: data.baseUrl,
+      detail: data.configured
+        ? `সার্ভার সংযুক্ত (${data.runtime || 'proxy'}) · ${data.baseUrl || 'https://pay.securepaybd.xyz'} · API Key সেট আছে।`
+        : `সার্ভার সংযুক্ত (${data.runtime || 'proxy'}) কিন্তু SECUREPAY_API_KEY এখনো Environment Variables-এ সেট করা হয়নি।`,
+    };
+  } catch (err) {
+    return {
+      reachable: false,
+      configured: false,
+      detail: `নেটওয়ার্ক ত্রুটি: ${err instanceof Error ? err.message : String(err)}`,
+    };
   }
 }
 
@@ -824,15 +885,24 @@ export async function verifySecurePayPayment(input: {
       }),
     });
     if (!isJsonResponse(res)) {
-      return { ok: false, fallbackToManual: true, error: 'Verification endpoint unavailable.' };
+      const ct = res.headers.get('content-type') || 'unknown';
+      return {
+        ok: false,
+        fallbackToManual: true,
+        error: `Verification endpoint unavailable (HTTP ${res.status} · ${ct}).`,
+      };
     }
     const data = (await res.json().catch(() => ({}))) as SecurePayVerifyResult;
     if (!res.ok) {
       return { ok: false, fallbackToManual: data.fallbackToManual, error: data.error };
     }
     return data;
-  } catch {
-    return { ok: false, fallbackToManual: true, error: 'Network error during verification.' };
+  } catch (err) {
+    return {
+      ok: false,
+      fallbackToManual: true,
+      error: `Network error during verification: ${err instanceof Error ? err.message : String(err)}`,
+    };
   } finally {
     window.clearTimeout(timeout);
   }

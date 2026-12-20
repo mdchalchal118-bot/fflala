@@ -8,12 +8,14 @@ import {
   EyeOff,
   KeyRound,
   Power,
+  RefreshCw,
   Save,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { useToast } from '../../components/Toast';
 import {
+  checkSecurePayServerHealth,
   fetchAdminSecurePaySecret,
   formatCmsSaveError,
   saveAdminSecurePayConfig,
@@ -44,6 +46,11 @@ export function SecurePaySettingsCard({
   const [copied, setCopied] = useState(false);
   const [loadingSecret, setLoadingSecret] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [healthStatus, setHealthStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -139,6 +146,16 @@ export function SecurePaySettingsCard({
     setApiKey('');
     setEnabled(false);
     await handleSave({ apiKey: '', enabled: false });
+  }
+
+  async function handleCheckServer() {
+    setCheckingHealth(true);
+    try {
+      const res = await checkSecurePayServerHealth();
+      setHealthStatus({ ok: res.reachable && res.configured, message: res.detail });
+    } finally {
+      setCheckingHealth(false);
+    }
   }
 
   return (
@@ -322,7 +339,19 @@ export function SecurePaySettingsCard({
         />
       </div>
 
-      {/* Netlify Env Note + Save Button */}
+      {healthStatus && (
+        <div
+          className={`rounded-xl px-3 py-2 text-xs border ${
+            healthStatus.ok
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          {healthStatus.message}
+        </div>
+      )}
+
+      {/* Netlify Env Note + Action Buttons */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
         <p className="text-[11px] leading-relaxed text-[#4B5563] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
           <strong>সার্ভার নোট (Netlify):</strong> লাইভ অটো-পেমেন্ট কল নিরাপদ রাখতে Netlify → Site Settings → Environment Variables-এ{' '}
@@ -340,15 +369,27 @@ export function SecurePaySettingsCard({
           ) সেট করুন। সার্ভার কী না থাকলে চেকআউট ক্র্যাশ না করে পরিষ্কারভাবে ম্যানুয়াল Instant Pay দেখাবে।
         </p>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => void handleSave()}
-          className="btn-3d btn-3d-green inline-flex items-center justify-center gap-1.5 px-5 min-h-[42px] text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60"
-        >
-          <Save className="w-4 h-4" />
-          <span>{saving ? 'Saving...' : 'Save SecurePay Settings'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={checkingHealth}
+            onClick={() => void handleCheckServer()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#111827] hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingHealth ? 'animate-spin' : ''}`} />
+            <span>{checkingHealth ? 'Checking...' : 'Check Server'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="btn-3d btn-3d-green inline-flex items-center justify-center gap-1.5 px-5 min-h-[42px] text-xs font-semibold cursor-pointer disabled:opacity-60"
+          >
+            <Save className="w-4 h-4" />
+            <span>{saving ? 'Saving...' : 'Save SecurePay Settings'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

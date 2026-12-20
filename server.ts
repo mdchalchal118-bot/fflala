@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -269,6 +270,25 @@ async function startServer() {
       writeDatabase(db);
     }
     res.json({ ok: true });
+  });
+
+  app.get('/api/payments/securepay/health', (_req, res) => {
+    const configured = Boolean((process.env.SECUREPAY_API_KEY || '').trim());
+    const baseUrl = (process.env.SECUREPAY_BASE_URL || 'https://pay.securepaybd.xyz')
+      .trim()
+      .replace(/\/+$/, '');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      service: 'securepay-proxy',
+      runtime: 'express',
+      configured,
+      baseUrl,
+      endpoints: {
+        create: `${baseUrl}/api/create`,
+        verify: `${baseUrl}/api/verify`,
+      },
+    });
   });
 
   app.post('/api/payments/securepay/create', async (req, res) => {
