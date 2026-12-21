@@ -22,6 +22,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/payments/securepay/webhook"
+  to = "/.netlify/functions/securepay-webhook"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/payments/securepay/health"
   to = "/.netlify/functions/securepay-health"
   status = 200

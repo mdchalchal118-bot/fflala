@@ -9,6 +9,7 @@ import {
   createServerOrder,
   hashPassword,
   issueSessionToken,
+  markServerOrderPaymentVerified,
   readDatabase,
   toAdminSnapshot,
   toPublicSnapshot,
@@ -20,6 +21,7 @@ import {
 import {
   handleSecurePayCreate,
   handleSecurePayVerify,
+  handleSecurePayWebhook,
 } from './server/securepayProxy.ts';
 import type { CmsStateSnapshot, OrderStatus } from './src/types/index.ts';
 
@@ -210,7 +212,8 @@ async function startServer() {
       paymentReference: String(body.paymentReference),
       customerNotes: body.customerNotes ? String(body.customerNotes) : undefined,
       orderCode: body.orderCode ? String(body.orderCode) : undefined,
-      status: body.status === 'Confirmed' ? 'Confirmed' : 'Pending',
+      // Never trust client-supplied Confirmed/Paid status; orders start Pending until backend verification
+      status: 'Pending',
     });
     res.status(201).json(created);
   });
@@ -274,6 +277,7 @@ async function startServer() {
 
   app.get('/api/payments/securepay/health', (_req, res) => {
     const configured = Boolean((process.env.SECUREPAY_API_KEY || '').trim());
+    const webhookSecretConfigured = Boolean((process.env.SECUREPAY_WEBHOOK_SECRET || '').trim());
     const baseUrl = (process.env.SECUREPAY_BASE_URL || 'https://pay.securepaybd.xyz')
       .trim()
       .replace(/\/+$/, '');
@@ -283,10 +287,12 @@ async function startServer() {
       service: 'securepay-proxy',
       runtime: 'express',
       configured,
+      webhookSecretConfigured,
       baseUrl,
       endpoints: {
         create: `${baseUrl}/api/create`,
         verify: `${baseUrl}/api/verify`,
+        webhook: '/api/payments/securepay/webhook',
       },
     });
   });
@@ -297,7 +303,73 @@ async function startServer() {
   });
 
   app.post('/api/payments/securepay/verify', async (req, res) => {
-    const result = await handleSecurePayVerify((req.body || {}) as Record<string, unknown>);
+    const body = (req.body || {}) as Record<string, unknown>;
+    const result = await handleSecurePayVerify(body);
+    if (result.status === 200 && result.body.ok && result.body.paid) {
+      const targetOrderCode = String(result.body.orderCode || body.orderCode || '').trim();
+      const trxId = String(result.body.transaction_id || result.body.transactionId || '').trim();
+      if (targetOrderCode && trxId) {
+        const db = readDatabase();
+        const update = markServerOrderPaymentVerified(db, {
+          orderCode: targetOrderCode,
+          transactionId: trxId,
+          verifiedAmount:
+            typeof result.body.amount === 'number' ? result.body.amount : undefined,
+          currency: typeof result.body.currency === 'string' ? result.body.currency : undefined,
+          source: 'verify',
+        });
+        if (update.amountMismatch || update.currencyMismatch || update.duplicateTransaction) {
+          result.body.paid = false;
+          result.body.amountMismatch = update.amountMismatch || undefined;
+          result.body.currencyMismatch = update.currencyMismatch || undefined;
+          result.body.duplicateTransaction = update.duplicateTransaction || undefined;
+          result.body.orderUpdated = false;
+        } else {
+          result.body.orderUpdated = update.updated;
+          result.body.alreadyVerified = update.alreadyVerified;
+        }
+      }
+    }
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/payments/securepay/webhook', async (req, res) => {
+    const queryCode =
+      typeof req.query.code === 'string'
+        ? req.query.code
+        : typeof req.query.order_code === 'string'
+        ? req.query.order_code
+        : undefined;
+    const result = await handleSecurePayWebhook(
+      (req.body || {}) as Record<string, unknown>,
+      req.headers,
+      queryCode
+    );
+    if (result.status === 200 && result.body.ok && result.body.paid) {
+      const targetOrderCode = String(result.body.orderCode || queryCode || '').trim();
+      const trxId = String(result.body.transaction_id || result.body.transactionId || '').trim();
+      if (targetOrderCode && trxId) {
+        const db = readDatabase();
+        const update = markServerOrderPaymentVerified(db, {
+          orderCode: targetOrderCode,
+          transactionId: trxId,
+          verifiedAmount:
+            typeof result.body.amount === 'number' ? result.body.amount : undefined,
+          currency: typeof result.body.currency === 'string' ? result.body.currency : undefined,
+          source: 'webhook',
+        });
+        result.body.orderUpdated = update.updated;
+        result.body.alreadyVerified = update.alreadyVerified;
+        if (update.amountMismatch || update.currencyMismatch || update.duplicateTransaction) {
+          result.body.verified = false;
+          result.body.paid = false;
+          result.body.amountMismatch = update.amountMismatch || undefined;
+          result.body.currencyMismatch = update.currencyMismatch || undefined;
+          result.body.duplicateTransaction = update.duplicateTransaction || undefined;
+        }
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
     res.status(result.status).json(result.body);
   });
 

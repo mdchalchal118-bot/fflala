@@ -1,6 +1,7 @@
 interface CloudflareEnv {
   SECUREPAY_API_KEY?: string;
   SECUREPAY_BASE_URL?: string;
+  SECUREPAY_WEBHOOK_SECRET?: string;
 }
 
 interface CloudflarePagesContext {
@@ -21,6 +22,7 @@ export async function onRequestOptions(): Promise<Response> {
 
 export async function onRequestGet(context: CloudflarePagesContext): Promise<Response> {
   const configured = Boolean((context.env.SECUREPAY_API_KEY || '').trim());
+  const webhookSecretConfigured = Boolean((context.env.SECUREPAY_WEBHOOK_SECRET || '').trim());
   const baseUrl = (context.env.SECUREPAY_BASE_URL || 'https://pay.securepaybd.xyz')
     .trim()
     .replace(/\/+$/, '');
@@ -31,10 +33,12 @@ export async function onRequestGet(context: CloudflarePagesContext): Promise<Res
       service: 'securepay-proxy',
       runtime: 'cloudflare-pages',
       configured,
+      webhookSecretConfigured,
       baseUrl,
       endpoints: {
         create: `${baseUrl}/api/create`,
         verify: `${baseUrl}/api/verify`,
+        webhook: '/api/payments/securepay/webhook',
       },
     }),
     { status: 200, headers: JSON_HEADERS }

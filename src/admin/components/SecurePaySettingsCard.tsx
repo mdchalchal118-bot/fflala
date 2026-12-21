@@ -42,6 +42,7 @@ export function SecurePaySettingsCard({
   );
   const [showKey, setShowKey] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [loadingSecret, setLoadingSecret] = useState(true);
   const [saving, setSaving] = useState(false);
   const [checkingHealth, setCheckingHealth] = useState(false);
@@ -78,6 +79,10 @@ export function SecurePaySettingsCard({
 
   const isConfigured = apiKey.trim().length > 0;
   const isLiveActive = Boolean(publicCfg.configured && publicCfg.enabled);
+  const webhookUrl =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/api/payments/securepay/webhook`
+      : 'https://fflala.top/api/payments/securepay/webhook';
 
   async function handleCopyKey() {
     if (!apiKey.trim()) {
@@ -89,6 +94,17 @@ export function SecurePaySettingsCard({
       setCopied(true);
       notify('API Key কপি হয়েছে', 'success');
       window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      notify('কপি করা যায়নি', 'error', 'ম্যানুয়ালি সিলেক্ট করে কপি করুন।');
+    }
+  }
+
+  async function handleCopyWebhook() {
+    try {
+      await navigator.clipboard.writeText(webhookUrl);
+      setCopiedWebhook(true);
+      notify('Webhook URL কপি হয়েছে', 'success');
+      window.setTimeout(() => setCopiedWebhook(false), 1800);
     } catch {
       notify('কপি করা যায়নি', 'error', 'ম্যানুয়ালি সিলেক্ট করে কপি করুন।');
     }
@@ -307,11 +323,43 @@ export function SecurePaySettingsCard({
         </div>
         <div>
           <label className="block text-[11px] font-semibold text-[#6B7280] mb-1">
-            Official Endpoints (API-KEY Header)
+            Official Endpoints (Server-Side API-KEY Header)
           </label>
           <div className="w-full px-3 min-h-[40px] rounded-xl bg-emerald-50/60 border border-emerald-200 flex items-center text-[11px] font-mono text-[#0E8A2B] truncate">
             POST /api/create &amp; POST /api/verify
           </div>
+        </div>
+      </div>
+
+      {/* Live Webhook URL */}
+      <div className="space-y-1">
+        <label className="block text-[11px] font-semibold text-[#6B7280]">
+          Webhook URL (SecurePay BD Merchant Dashboard-এ সেট করুন)
+        </label>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            readOnly
+            value={webhookUrl}
+            className="flex-1 px-3 min-h-[40px] rounded-xl bg-[#F8FAFC] border border-slate-300 text-xs font-mono text-[#111827]"
+          />
+          <button
+            type="button"
+            onClick={() => void handleCopyWebhook()}
+            className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#111827] hover:bg-slate-50 cursor-pointer shrink-0"
+          >
+            {copiedWebhook ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-[#12B83B]" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy URL</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -343,11 +391,11 @@ export function SecurePaySettingsCard({
       {/* Netlify Env Note + Action Buttons */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
         <p className="text-[11px] leading-relaxed text-[#4B5563] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-          <strong>সার্ভার নোট (Netlify):</strong> লাইভ অটো-পেমেন্ট কল নিরাপদ রাখতে Netlify → Site Settings → Environment Variables-এ{' '}
+          <strong>সার্ভার নোট (Netlify &amp; Cloudflare Pages):</strong> লাইভ পেমেন্ট তৈরি, ভেরিফিকেশন এবং Webhook শুধুমাত্র সার্ভার-সাইড Environment Variables থেকে চলে—Frontend-এ API Key কখনো প্রকাশ হয় না। Netlify ও Cloudflare Pages উভয় জায়গাতেই{' '}
           <code className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[#111827]">
             SECUREPAY_API_KEY
-          </code>{' '}
-          ও{' '}
+          </code>
+          ,{' '}
           <code className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[#111827]">
             SECUREPAY_BASE_URL
           </code>{' '}
@@ -355,7 +403,11 @@ export function SecurePaySettingsCard({
           <code className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[#111827]">
             https://pay.securepaybd.xyz
           </code>
-          ) সেট করুন। সার্ভার কী না থাকলে চেকআউট ক্র্যাশ না করে পরিষ্কারভাবে ম্যানুয়াল Instant Pay দেখাবে।
+          ) এবং ঐচ্ছিক{' '}
+          <code className="px-1 py-0.5 rounded bg-white border border-slate-200 font-mono text-[#111827]">
+            SECUREPAY_WEBHOOK_SECRET
+          </code>{' '}
+          সেট করুন। সার্ভার কী না থাকলে চেকআউট ক্র্যাশ না করে ম্যানুয়াল Instant Pay দেখাবে।
         </p>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">

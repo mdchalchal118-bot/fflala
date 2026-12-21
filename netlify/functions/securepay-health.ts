@@ -20,6 +20,7 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
     return { statusCode: 204, headers: JSON_HEADERS, body: '' };
   }
   const configured = Boolean((process.env.SECUREPAY_API_KEY || '').trim());
+  const webhookSecretConfigured = Boolean((process.env.SECUREPAY_WEBHOOK_SECRET || '').trim());
   const baseUrl = (process.env.SECUREPAY_BASE_URL || 'https://pay.securepaybd.xyz')
     .trim()
     .replace(/\/+$/, '');
@@ -32,10 +33,12 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
       service: 'securepay-proxy',
       runtime: 'netlify-function',
       configured,
+      webhookSecretConfigured,
       baseUrl,
       endpoints: {
         create: `${baseUrl}/api/create`,
         verify: `${baseUrl}/api/verify`,
+        webhook: '/api/payments/securepay/webhook',
       },
     }),
   };

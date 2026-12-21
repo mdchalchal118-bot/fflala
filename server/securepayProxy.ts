@@ -91,12 +91,84 @@ export function resolveSafeCallbackUrl(rawUrl: unknown, fallbackUrl: string): st
       host === 'fflala.top' ||
       host === 'www.fflala.top' ||
       host.endsWith('.netlify.app') ||
+      host.endsWith('.pages.dev') ||
+      host.endsWith('.workers.dev') ||
       host === 'localhost' ||
       host === '127.0.0.1';
     return isAllowed ? parsed.toString() : fallbackUrl;
   } catch {
     return fallbackUrl;
   }
+}
+
+function deriveDefaultWebhookUrl(successUrl: string): string {
+  try {
+    const parsed = new URL(successUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== 'https:' || host === 'localhost' || host === '127.0.0.1') {
+      return '';
+    }
+    return `${parsed.origin}/api/payments/securepay/webhook`;
+  } catch {
+    return '';
+  }
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    const ca = i < a.length ? a.charCodeAt(i) : 0;
+    const cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+function getHeaderValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string
+): string {
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) {
+      return Array.isArray(v) ? String(v[0] || '').trim() : String(v || '').trim();
+    }
+  }
+  return '';
+}
+
+function extractOrderCodeFromPayload(
+  data: Record<string, unknown>,
+  fallbackCode?: string
+): string | undefined {
+  const nested =
+    data.data && typeof data.data === 'object' ? (data.data as Record<string, unknown>) : null;
+  const meta =
+    data.metadata && typeof data.metadata === 'object'
+      ? (data.metadata as Record<string, unknown>)
+      : null;
+  const nestedMeta =
+    nested?.metadata && typeof nested.metadata === 'object'
+      ? (nested.metadata as Record<string, unknown>)
+      : null;
+  const candidates = [
+    meta?.order_code,
+    meta?.orderCode,
+    nestedMeta?.order_code,
+    nestedMeta?.orderCode,
+    data.order_code,
+    data.orderCode,
+    data.order_id,
+    data.orderId,
+    nested?.order_code,
+    nested?.orderCode,
+    nested?.order_id,
+    fallbackCode,
+  ];
+  const found = candidates.find((c) => typeof c === 'string' && c.trim().length > 0);
+  return typeof found === 'string' ? found.trim().toUpperCase().slice(0, 64) : undefined;
 }
 
 function buildSecurePayHeaders(apiKey: string): Record<string, string> {
@@ -283,10 +355,11 @@ export async function handleSecurePayCreate(
   );
   const cancelUrl = resolveSafeCallbackUrl(input.cancel_url || input.cancelUrl, defaultCancel);
   const webhookUrlRaw = input.webhook_url || process.env.SECUREPAY_WEBHOOK_URL;
-  const webhookUrl =
+  const explicitWebhook =
     typeof webhookUrlRaw === 'string' && webhookUrlRaw.trim() && isSafeHttpUrl(webhookUrlRaw)
       ? resolveSafeCallbackUrl(webhookUrlRaw, '')
       : '';
+  const webhookUrl = explicitWebhook || deriveDefaultWebhookUrl(successUrl);
 
   const endpoint = `${baseUrl}/api/create`;
   const payload: Record<string, unknown> = {
@@ -508,17 +581,35 @@ export async function handleSecurePayVerify(
         nested?.transactionId ||
         transactionId
     ).trim();
-    const amount = Number(parsed.amount ?? nested?.amount ?? 0);
+    const verifiedAmount = Number(parsed.amount ?? nested?.amount ?? 0);
+    const amount = Number.isFinite(verifiedAmount) && verifiedAmount > 0 ? verifiedAmount : undefined;
+    const currency = String(parsed.currency || nested?.currency || 'BDT')
+      .trim()
+      .toUpperCase()
+      .slice(0, 10);
+    const resolvedOrderCode = extractOrderCodeFromPayload(
+      parsed,
+      typeof input.orderCode === 'string' ? input.orderCode : undefined
+    );
+    const expectedAmount = Number(input.expectedAmount);
+    const amountMismatch =
+      paid &&
+      Number.isFinite(expectedAmount) &&
+      expectedAmount > 0 &&
+      (amount === undefined || amount + 0.01 < expectedAmount);
 
     return {
       status: 200,
       body: {
         ok: true,
-        paid,
+        paid: paid && !amountMismatch,
         status: statusRaw || 'PENDING',
         transactionId: verifiedTrxId || undefined,
         transaction_id: verifiedTrxId || undefined,
-        amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+        orderCode: resolvedOrderCode,
+        amount,
+        currency: currency || 'BDT',
+        ...(amountMismatch ? { amountMismatch: true } : {}),
       },
     };
   } catch (err) {
@@ -538,3 +629,92 @@ export async function handleSecurePayVerify(
     clearTimeout(timer);
   }
 }
+
+export async function handleSecurePayWebhook(
+  input: Record<string, unknown>,
+  headers: Record<string, string | string[] | undefined>,
+  queryOrderCode?: string
+): Promise<SecurePayProxyResponse> {
+  const configuredSecret = (process.env.SECUREPAY_WEBHOOK_SECRET || '').trim();
+  if (configuredSecret) {
+    const authHeader = getHeaderValue(headers, 'authorization');
+    const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const candidates = [
+      getHeaderValue(headers, 'x-webhook-secret'),
+      getHeaderValue(headers, 'x-securepay-secret'),
+      getHeaderValue(headers, 'x-securepay-signature'),
+      getHeaderValue(headers, 'x-api-key'),
+      bearerToken,
+    ].filter(Boolean);
+    const matched = candidates.some((c) => timingSafeEqualStr(c, configuredSecret));
+    if (!matched) {
+      return {
+        status: 401,
+        body: {
+          ok: false,
+          received: false,
+          verified: false,
+          error: 'Unauthorized webhook request.',
+        },
+      };
+    }
+  }
+
+  const transactionId = extractTransactionId(input);
+  const orderCode = extractOrderCodeFromPayload(input, queryOrderCode);
+
+  if (!transactionId) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        received: true,
+        verified: false,
+        orderCode,
+        error: 'Missing transaction_id in webhook payload.',
+      },
+    };
+  }
+
+  // NEVER trust incoming webhook status alone — always verify server-side with SecurePay BD
+  const verifyRes = await handleSecurePayVerify({
+    transaction_id: transactionId,
+    orderCode,
+    baseUrl: input.baseUrl,
+  });
+
+  if (verifyRes.status !== 200 || !verifyRes.body.ok) {
+    return {
+      status: verifyRes.status >= 500 ? 502 : 200,
+      body: {
+        ok: false,
+        received: true,
+        verified: false,
+        paid: false,
+        orderCode,
+        transaction_id: transactionId,
+        error: verifyRes.body.error || 'Unable to verify webhook transaction with SecurePay BD.',
+      },
+    };
+  }
+
+  const paid = Boolean(verifyRes.body.paid) && String(verifyRes.body.status || '') === 'COMPLETED';
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      received: true,
+      verified: paid,
+      paid,
+      status: verifyRes.body.status,
+      transactionId: verifyRes.body.transactionId,
+      transaction_id: verifyRes.body.transaction_id,
+      orderCode: (verifyRes.body.orderCode as string | undefined) || orderCode,
+      amount: verifyRes.body.amount,
+      currency: verifyRes.body.currency,
+    },
+  };
+}
+

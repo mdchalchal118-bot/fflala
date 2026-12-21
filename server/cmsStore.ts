@@ -394,3 +394,193 @@ export function createServerOrder(
 
   return { orderId, orderCode, status: initialStatus, paymentVerified };
 }
+
+export interface ServerOrderVerificationResult {
+  found: boolean;
+  updated: boolean;
+  alreadyVerified: boolean;
+  amountMismatch: boolean;
+  currencyMismatch: boolean;
+  duplicateTransaction: boolean;
+  expectedAmount?: number;
+  status?: OrderStatus;
+  orderCode?: string;
+}
+
+export function markServerOrderPaymentVerified(
+  db: PersistedDatabase,
+  params: {
+    orderCode?: string;
+    transactionId: string;
+    verifiedAmount?: number;
+    currency?: string;
+    source: 'verify' | 'webhook';
+  }
+): ServerOrderVerificationResult {
+  const cleanCode = String(params.orderCode || '').trim().toUpperCase();
+  const cleanTrxId = String(params.transactionId || '').trim().slice(0, 120);
+  if (!cleanCode) {
+    return {
+      found: false,
+      updated: false,
+      alreadyVerified: false,
+      amountMismatch: false,
+      currencyMismatch: false,
+      duplicateTransaction: false,
+    };
+  }
+
+  const order = db.orders.find((o) => o.orderCode.toUpperCase() === cleanCode);
+  if (!order) {
+    return {
+      found: false,
+      updated: false,
+      alreadyVerified: false,
+      amountMismatch: false,
+      currencyMismatch: false,
+      duplicateTransaction: false,
+      orderCode: cleanCode,
+    };
+  }
+
+  // Idempotency: if already verified or moved past Pending/Payment Review, do not double-process
+  if (
+    order.paymentVerified ||
+    order.status === 'Confirmed' ||
+    order.status === 'Processing' ||
+    order.status === 'Completed'
+  ) {
+    return {
+      found: true,
+      updated: false,
+      alreadyVerified: true,
+      amountMismatch: false,
+      currencyMismatch: false,
+      duplicateTransaction: false,
+      expectedAmount: order.amount,
+      status: order.status,
+      orderCode: order.orderCode,
+    };
+  }
+
+  // Guard against reusing an already-claimed transaction ID on another order
+  if (cleanTrxId) {
+    const claimedElsewhere = db.orders.find(
+      (o) =>
+        o.id !== order.id &&
+        o.paymentVerified &&
+        o.paymentReference.trim().toLowerCase() === cleanTrxId.toLowerCase()
+    );
+    if (claimedElsewhere) {
+      return {
+        found: true,
+        updated: false,
+        alreadyVerified: false,
+        amountMismatch: false,
+        currencyMismatch: false,
+        duplicateTransaction: true,
+        expectedAmount: order.amount,
+        status: order.status,
+        orderCode: order.orderCode,
+      };
+    }
+  }
+
+  // Strict amount verification for paid orders
+  if (order.amount > 0) {
+    const amt = Number(params.verifiedAmount);
+    if (!Number.isFinite(amt) || amt + 0.01 < order.amount) {
+      appendActivity(
+        db,
+        'Payment amount mismatch',
+        `${order.orderCode} (expected ${order.amount}, got ${Number.isFinite(amt) ? amt : 'missing'})`
+      );
+      writeDatabase(db);
+      return {
+        found: true,
+        updated: false,
+        alreadyVerified: false,
+        amountMismatch: true,
+        currencyMismatch: false,
+        duplicateTransaction: false,
+        expectedAmount: order.amount,
+        status: order.status,
+        orderCode: order.orderCode,
+      };
+    }
+  }
+
+  // Currency verification when provided by gateway
+  const verifiedCurrency = String(params.currency || '').trim().toUpperCase();
+  const orderCurrency = String(order.currency || 'BDT').trim().toUpperCase();
+  if (verifiedCurrency && orderCurrency && verifiedCurrency !== orderCurrency) {
+    appendActivity(
+      db,
+      'Payment currency mismatch',
+      `${order.orderCode} (expected ${orderCurrency}, got ${verifiedCurrency})`
+    );
+    writeDatabase(db);
+    return {
+      found: true,
+      updated: false,
+      alreadyVerified: false,
+      amountMismatch: false,
+      currencyMismatch: true,
+      duplicateTransaction: false,
+      expectedAmount: order.amount,
+      status: order.status,
+      orderCode: order.orderCode,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  // Set strictly to Confirmed (never Completed before Admin fulfills delivery)
+  order.status = 'Confirmed';
+  order.paymentVerified = true;
+  if (cleanTrxId) {
+    order.paymentReference = cleanTrxId;
+  }
+  order.updatedAt = nowIso;
+
+  if (db.orderTrackers[order.orderCode]) {
+    db.orderTrackers[order.orderCode] = {
+      ...db.orderTrackers[order.orderCode],
+      status: 'Confirmed',
+      publicNote: 'SecurePay BD payment verified automatically. Ready for fulfillment.',
+      updatedAt: nowIso,
+    };
+  }
+
+  db.notifications = [
+    {
+      id: `notif-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      title: 'Payment Verified (SecurePay BD)',
+      message: `${order.orderCode} · ${order.amount} ${order.currency} (${params.source}${cleanTrxId ? ` · ${cleanTrxId}` : ''})`,
+      type: 'order' as const,
+      isRead: false,
+      relatedId: order.id,
+      createdAt: nowIso,
+    },
+    ...db.notifications,
+  ].slice(0, 100);
+
+  appendActivity(
+    db,
+    `Payment verified (${params.source})`,
+    `${order.orderCode}${cleanTrxId ? ` · ${cleanTrxId}` : ''}`
+  );
+  writeDatabase(db);
+
+  return {
+    found: true,
+    updated: true,
+    alreadyVerified: false,
+    amountMismatch: false,
+    currencyMismatch: false,
+    duplicateTransaction: false,
+    expectedAmount: order.amount,
+    status: order.status,
+    orderCode: order.orderCode,
+  };
+}
+

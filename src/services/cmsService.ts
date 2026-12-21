@@ -672,7 +672,14 @@ export interface SecurePayVerifyResult {
   status?: string;
   transactionId?: string;
   transaction_id?: string;
+  orderCode?: string;
   amount?: number;
+  currency?: string;
+  amountMismatch?: boolean;
+  currencyMismatch?: boolean;
+  duplicateTransaction?: boolean;
+  orderUpdated?: boolean;
+  alreadyVerified?: boolean;
   fallbackToManual?: boolean;
   error?: string;
 }
@@ -723,6 +730,15 @@ export async function createSecurePayCheckout(input: {
       input.cancelUrl ||
       `${origin}/track-order?code=${encodeURIComponent(input.orderCode)}&sp_status=cancel`;
 
+    const isHttpsPublicOrigin =
+      origin.startsWith('https://') &&
+      !origin.includes('localhost') &&
+      !origin.includes('127.0.0.1');
+    const defaultWebhookUrl = isHttpsPublicOrigin
+      ? `${origin}/api/payments/securepay/webhook`
+      : '';
+    const resolvedWebhookUrl = input.webhookUrl || defaultWebhookUrl;
+
     const reqPath = '/api/payments/securepay/create';
     const fullReqUrl =
       typeof window !== 'undefined' && window.location?.origin
@@ -753,7 +769,7 @@ export async function createSecurePayCheckout(input: {
         redirectUrl: successUrl,
         cancel_url: cancelUrl,
         cancelUrl,
-        ...(input.webhookUrl ? { webhook_url: input.webhookUrl } : {}),
+        ...(resolvedWebhookUrl ? { webhook_url: resolvedWebhookUrl } : {}),
         baseUrl:
           !input.baseUrl || input.baseUrl.replace(/\/+$/, '') === 'https://securepaybd.xyz'
             ? 'https://pay.securepaybd.xyz'
@@ -775,14 +791,14 @@ export async function createSecurePayCheckout(input: {
         return {
           ok: false,
           fallbackToManual: true,
-          error: `পেমেন্ট এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${fullReqUrl}। Netlify-তে সর্বশেষ কোড ও Functions ডিপ্লয় নিশ্চিত করুন অথবা ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
+          error: `পেমেন্ট এন্ডপয়েন্ট পাওয়া যায়নি (HTTP 404): ${fullReqUrl}। Netlify / Cloudflare Pages-এ সর্বশেষ কোড ও Functions ডিপ্লয় নিশ্চিত করুন অথবা ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
         };
       }
       if (ct.includes('text/html')) {
         return {
           ok: false,
           fallbackToManual: true,
-          error: `JSON-এর বদলে HTML পেজ এসেছে (HTTP ${res.status} · URL: ${fullReqUrl})। Netlify Function রাউট এখনো সক্রিয় হয়নি — রিডিপ্লয় করে আবার চেষ্টা করুন অথবা ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
+          error: `JSON-এর বদলে HTML পেজ এসেছে (HTTP ${res.status} · URL: ${fullReqUrl})। Netlify / Cloudflare Pages Function রাউট এখনো সক্রিয় হয়নি — রিডিপ্লয় করে আবার চেষ্টা করুন অথবা ম্যানুয়াল Instant Pay ব্যবহার করুন।`,
         };
       }
       return {
@@ -863,15 +879,21 @@ export async function checkSecurePayServerHealth(): Promise<{
         configured: false,
         detail:
           res.status === 404
-            ? `সার্ভার রাউট পাওয়া যায়নি (HTTP 404): ${fullUrl}। Netlify-তে সর্বশেষ কোড পুশ ও Functions ডিপ্লয় নিশ্চিত করুন।`
-            : `JSON-এর বদলে HTML এসেছে (HTTP ${res.status} · ${ct || 'unknown'} · URL: ${fullUrl})। Netlify রিডিপ্লয় করুন।`,
+            ? `সার্ভার রাউট পাওয়া যায়নি (HTTP 404): ${fullUrl}। Netlify / Cloudflare Pages-এ সর্বশেষ কোড পুশ ও Functions ডিপ্লয় নিশ্চিত করুন।`
+            : `JSON-এর বদলে HTML এসেছে (HTTP ${res.status} · ${ct || 'unknown'} · URL: ${fullUrl})। Netlify / Cloudflare Pages রিডিপ্লয় করুন।`,
       };
     }
     const data = (await res.json()) as {
       ok?: boolean;
       configured?: boolean;
+      webhookSecretConfigured?: boolean;
       runtime?: string;
       baseUrl?: string;
+      endpoints?: {
+        create?: string;
+        verify?: string;
+        webhook?: string;
+      };
     };
     if (!res.ok || !data.ok) {
       return {
@@ -880,14 +902,19 @@ export async function checkSecurePayServerHealth(): Promise<{
         detail: `সার্ভার হেলথ চেক ব্যর্থ (${fullUrl} · HTTP ${res.status})।`,
       };
     }
+    const webhookNote = data.endpoints?.webhook
+      ? data.webhookSecretConfigured
+        ? ' · Webhook সক্রিয় (Secret সেট আছে)'
+        : ' · Webhook সক্রিয়'
+      : '';
     return {
       reachable: true,
       configured: Boolean(data.configured),
       runtime: data.runtime,
       baseUrl: data.baseUrl,
       detail: data.configured
-        ? `সার্ভার সংযুক্ত (${data.runtime || 'proxy'}) · ${data.baseUrl || 'https://pay.securepaybd.xyz'} · API Key সেট আছে।`
-        : `সার্ভার সংযুক্ত (${data.runtime || 'proxy'}) কিন্তু SECUREPAY_API_KEY এখনো Environment Variables-এ সেট করা হয়নি।`,
+        ? `সার্ভার সংযুক্ত (${data.runtime || 'proxy'}) · ${data.baseUrl || 'https://pay.securepaybd.xyz'} · API Key সেট আছে${webhookNote}।`
+        : `সার্ভার সংযুক্ত (${data.runtime || 'proxy'}) কিন্তু SECUREPAY_API_KEY এখনো Environment Variables-এ সেট করা হয়নি${webhookNote}।`,
     };
   } catch (err) {
     return {
@@ -902,6 +929,7 @@ export async function verifySecurePayPayment(input: {
   transactionId?: string;
   invoiceId?: string;
   orderCode?: string;
+  expectedAmount?: number;
   baseUrl?: string;
   apiMode?: SecurePayApiMode;
 }): Promise<SecurePayVerifyResult> {
@@ -923,6 +951,9 @@ export async function verifySecurePayPayment(input: {
         transactionId: trx,
         invoiceId: trx,
         orderCode: input.orderCode || '',
+        ...(typeof input.expectedAmount === 'number' && input.expectedAmount > 0
+          ? { expectedAmount: input.expectedAmount }
+          : {}),
         baseUrl:
           !input.baseUrl || input.baseUrl.replace(/\/+$/, '') === 'https://securepaybd.xyz'
             ? 'https://pay.securepaybd.xyz'

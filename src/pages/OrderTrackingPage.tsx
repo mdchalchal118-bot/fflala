@@ -34,9 +34,10 @@ export function OrderTrackingPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [verifyState, setVerifyState] = useState<
-    'idle' | 'checking' | 'completed' | 'pending'
+    'idle' | 'checking' | 'completed' | 'pending' | 'mismatch' | 'failed'
   >('idle');
   const [verifiedTrxId, setVerifiedTrxId] = useState('');
+  const [verifyMessage, setVerifyMessage] = useState('');
 
   async function runLookup(codeToFind: string) {
     const clean = codeToFind.trim().toUpperCase();
@@ -65,6 +66,7 @@ export function OrderTrackingPage() {
     if (!returnedTrxId || spStatus !== 'success') return;
     let active = true;
     setVerifyState('checking');
+    setVerifyMessage('');
     verifySecurePayPayment({
       transactionId: returnedTrxId,
       orderCode: initialCode || undefined,
@@ -73,18 +75,35 @@ export function OrderTrackingPage() {
     })
       .then((res) => {
         if (!active) return;
-        if (res.ok && res.paid && String(res.status || '').toUpperCase() === 'COMPLETED') {
+        if (res.amountMismatch || res.currencyMismatch || res.duplicateTransaction) {
+          setVerifyState('mismatch');
+          setVerifyMessage(
+            res.duplicateTransaction
+              ? 'এই Transaction ID ইতিমধ্যে অন্য একটি অর্ডারে ব্যবহৃত হয়েছে।'
+              : 'পেমেন্ট পরিমাণ বা কারেন্সি অর্ডারের সাথে মিলেনি। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।'
+          );
+        } else if (
+          res.ok &&
+          res.paid &&
+          String(res.status || '').toUpperCase() === 'COMPLETED'
+        ) {
           setVerifyState('completed');
           setVerifiedTrxId(res.transaction_id || res.transactionId || returnedTrxId);
+          if (initialCode) {
+            void runLookup(initialCode);
+          }
         } else if (res.ok) {
           setVerifyState('pending');
         } else {
-          // Quietly keep live order tracking without alarming popups
-          setVerifyState('idle');
+          setVerifyState('failed');
+          setVerifyMessage(res.error || 'সার্ভার থেকে পেমেন্ট যাচাই করা যায়নি।');
         }
       })
       .catch(() => {
-        if (active) setVerifyState('idle');
+        if (active) {
+          setVerifyState('failed');
+          setVerifyMessage('নেটওয়ার্ক ত্রুটির কারণে পেমেন্ট যাচাই করা যায়নি।');
+        }
       });
     return () => {
       active = false;
@@ -165,7 +184,10 @@ export function OrderTrackingPage() {
 
       {spStatus === 'success' && verifyState === 'completed' && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 space-y-1">
-          <p className="font-bold">SecurePay BD পেমেন্ট ভেরিফায়েড (COMPLETED)!</p>
+          <p className="font-bold">SecurePay BD পেমেন্ট ভেরিফায়েড (Paid / Verified)!</p>
+          <p className="text-xs text-emerald-800">
+            পেমেন্ট সফলভাবে সার্ভার থেকে যাচাই হয়েছে। অর্ডার ডেলিভারি প্রক্রিয়ায় পাঠানো হয়েছে।
+          </p>
           {verifiedTrxId && (
             <p className="font-mono text-xs">Transaction ID: {verifiedTrxId}</p>
           )}
@@ -174,13 +196,29 @@ export function OrderTrackingPage() {
 
       {spStatus === 'success' && verifyState === 'pending' && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900">
-          আপনার SecurePay BD পেমেন্ট এখনো যাচাই প্রক্রিয়াধীন রয়েছে। নিচে লাইভ অর্ডার স্ট্যাটাস আপডেট হবে।
+          আপনার SecurePay BD পেমেন্ট এখনো যাচাই প্রক্রিয়াধীন রয়েছে। পেমেন্ট নিশ্চিত না হওয়া পর্যন্ত অর্ডার Pending থাকবে।
+        </div>
+      )}
+
+      {spStatus === 'success' && verifyState === 'mismatch' && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-900 space-y-1">
+          <p className="font-bold">পেমেন্ট যাচাইয়ে অসামঞ্জস্য পাওয়া গেছে</p>
+          <p className="text-xs">{verifyMessage}</p>
+        </div>
+      )}
+
+      {spStatus === 'success' && verifyState === 'failed' && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 space-y-1">
+          <p className="font-bold">পেমেন্ট এখনো স্বয়ংক্রিয়ভাবে যাচাই হয়নি</p>
+          <p className="text-xs">
+            {verifyMessage || 'কিছুক্ষণ পর পেজ রিফ্রেশ করুন অথবা ম্যানুয়ালি অর্ডার কোড দিয়ে চেক করুন।'}
+          </p>
         </div>
       )}
 
       {spStatus === 'success' && verifyState === 'idle' && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900">
-          SecurePay BD থেকে ফিরে আসার জন্য ধন্যবাদ! নিচে আপনার অর্ডারের লাইভ স্ট্যাটাস দেখা যাচ্ছে। পেমেন্ট কনফার্ম হতে সাধারণত কিছু মুহূর্ত সময় লাগে।
+          SecurePay BD থেকে ফিরে আসার জন্য ধন্যবাদ! নিচে আপনার অর্ডারের লাইভ স্ট্যাটাস দেখা যাচ্ছে। ব্যাকএন্ড পেমেন্ট যাচাই সম্পন্ন হলে স্ট্যাটাস আপডেট হবে।
         </div>
       )}
 

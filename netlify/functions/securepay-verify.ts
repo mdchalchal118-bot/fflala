@@ -287,18 +287,49 @@ export async function handler(event: NetlifyEventLike): Promise<NetlifyResponseL
         nested?.transactionId ||
         transactionId
     ).trim();
-    const amount = Number(parsed.amount ?? nested?.amount ?? 0);
+    const verifiedAmount = Number(parsed.amount ?? nested?.amount ?? 0);
+    const amount = Number.isFinite(verifiedAmount) && verifiedAmount > 0 ? verifiedAmount : undefined;
+    const currency = String(parsed.currency || nested?.currency || 'BDT')
+      .trim()
+      .toUpperCase()
+      .slice(0, 10);
+    const meta =
+      parsed.metadata && typeof parsed.metadata === 'object'
+        ? (parsed.metadata as Record<string, unknown>)
+        : nested?.metadata && typeof nested.metadata === 'object'
+        ? (nested.metadata as Record<string, unknown>)
+        : null;
+    const rawOrderCode = [
+      meta?.order_code,
+      meta?.orderCode,
+      parsed.order_code,
+      parsed.orderCode,
+      nested?.order_code,
+      nested?.orderCode,
+      input.orderCode,
+    ].find((c) => typeof c === 'string' && c.trim().length > 0);
+    const orderCode =
+      typeof rawOrderCode === 'string' ? rawOrderCode.trim().toUpperCase().slice(0, 64) : undefined;
+    const expectedAmount = Number(input.expectedAmount);
+    const amountMismatch =
+      paid &&
+      Number.isFinite(expectedAmount) &&
+      expectedAmount > 0 &&
+      (amount === undefined || amount + 0.01 < expectedAmount);
 
     return {
       statusCode: 200,
       headers: JSON_HEADERS,
       body: JSON.stringify({
         ok: true,
-        paid,
+        paid: paid && !amountMismatch,
         status: statusRaw || 'PENDING',
         transactionId: verifiedTrxId || undefined,
         transaction_id: verifiedTrxId || undefined,
-        amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+        orderCode,
+        amount,
+        currency: currency || 'BDT',
+        ...(amountMismatch ? { amountMismatch: true } : {}),
       }),
     };
   } catch (err) {

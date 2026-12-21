@@ -99,11 +99,25 @@ function resolveSafeCallbackUrl(rawUrl: unknown, fallback: string): string {
       host === 'www.fflala.top' ||
       host.endsWith('.netlify.app') ||
       host.endsWith('.pages.dev') ||
+      host.endsWith('.workers.dev') ||
       host === 'localhost' ||
       host === '127.0.0.1';
     return ok ? parsed.toString() : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function deriveDefaultWebhookUrl(successUrl: string): string {
+  try {
+    const parsed = new URL(successUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== 'https:' || host === 'localhost' || host === '127.0.0.1') {
+      return '';
+    }
+    return `${parsed.origin}/api/payments/securepay/webhook`;
+  } catch {
+    return '';
   }
 }
 
@@ -267,10 +281,11 @@ export async function onRequestPost(context: CloudflarePagesContext): Promise<Re
   const successUrl = resolveSafeCallbackUrl(input.success_url || input.redirectUrl, defaultSuccess);
   const cancelUrl = resolveSafeCallbackUrl(input.cancel_url || input.cancelUrl, defaultCancel);
   const webhookRaw = input.webhook_url || context.env.SECUREPAY_WEBHOOK_URL;
-  const webhookUrl =
+  const explicitWebhook =
     typeof webhookRaw === 'string' && webhookRaw.trim() && isSafeHttpUrl(webhookRaw)
       ? resolveSafeCallbackUrl(webhookRaw, '')
       : '';
+  const webhookUrl = explicitWebhook || deriveDefaultWebhookUrl(successUrl);
 
   const endpoint = `${baseUrl}/api/create`;
   const payload: Record<string, unknown> = {
